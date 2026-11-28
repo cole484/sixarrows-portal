@@ -324,11 +324,17 @@
       if (r.overlaps.length) { const m = el("i", "tl-ovl", "≋"); m.title = "Overlaps " + r.overlaps.map((id) => P.byId[id].name).join(", "); marks.append(m); }
       if (editedIds.has(t.id)) { const m = el("i", "tl-edit", "•"); m.title = "Edited; the engine updates within 30 minutes"; marks.append(m); }
       b.append(marks);
+      const grip = () => { const h = el("span", "tl-grip"); h.title = r.started ? "Drag to change when it will finish" : "Drag to change how long it takes";
+        h.addEventListener("pointerdown", (e) => { e.stopPropagation(); startDrag(e, t, "size"); }); b.append(h); };
       if (o.editable && movable(t, r)) {
         b.classList.add("movable");
         b.addEventListener("pointerdown", (e) => startDrag(e, t, "move"));
-        if (!zero) { const h = el("span", "tl-grip"); h.title = "Drag to change how long it takes"; h.addEventListener("pointerdown", (e) => { e.stopPropagation(); startDrag(e, t, "size"); }); b.append(h); }
-      } else b.addEventListener("click", () => open(t.id));
+        if (!zero) grip();
+      } else {
+        b.addEventListener("click", () => open(t.id));
+        // work under way keeps its start, but can run long (or finish early)
+        if (o.editable && r.started && !r.done && !FIXED.includes(t.type) && !zero) { b.classList.add("stretchy"); grip(); }
+      }
       return b;
     }
     const movable = (t, r) => !FIXED.includes(t.type) && !r.done && !r.started;
@@ -416,7 +422,7 @@
       const t = P.byId[d.id], r = P.res[t.id];
       banner.replaceChildren(); banner.hidden = false;
       const text = el("div", "tl-btext");
-      if (d.mode === "size") text.append(el("b", null, t.name), document.createTextNode(": " + d.dur + " working day" + (d.dur === 1 ? "" : "s") + ", " + fmt(r.es) + " – " + fmt(r.ef) + ". "));
+      if (d.mode === "size") text.append(el("b", null, t.name), document.createTextNode(": " + d.dur + " working day" + (d.dur === 1 ? "" : "s") + ", " + fmt(r.es) + " – " + fmt(r.ef) + (r.started ? " (under way: finishes " + fmt(r.ef) + ")" : "") + ". "));
       else text.append(el("b", null, t.name), document.createTextNode(": " + fmt(d.es0) + " → " + fmt(r.es) + (d.booked ? " (moves the booking)" : "") + ". "));
       if (d.mode !== "size" && r.es > d.start) {
         const why = r.driver && P.byId[r.driver] ? "waits for " + P.byId[r.driver].name + (r.held ? " (" + r.held + ")" : "") : "can't start before today";

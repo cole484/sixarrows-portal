@@ -356,6 +356,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
 .tl-bar.movable { cursor: grab; touch-action: none }
 .tl-bar.dragging { cursor: grabbing; box-shadow: 0 4px 14px rgba(0,0,0,.25); z-index: 4 }
 .tl-bar.moved { outline: 2px dashed var(--warn); outline-offset: 1px }
+.tl-bar.stretchy { cursor: pointer }
 .tl-grip { position: absolute; right: -4px; top: -2px; bottom: -2px; width: 10px; cursor: ew-resize }
 .tl-key { gap: 12px 16px }
 .tl-key .tl-swatch { position: static; display: inline-block; width: 26px; height: 12px; top: auto; vertical-align: middle; transform: none; margin: 0 }
@@ -509,7 +510,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
       const t = ((j.timeline || {}).tasks || []).find((x) => x.id === id);
       if (t) return [{ id: t.id, name: t.name, type: t.type, trade: t.trade, phase: t.phase, sub: t.sub, start: t.es, end: t.ef,
         in_progress: !!t.started && !t.done, done: t.done, confirmed: t.booked, issues: t.issues || [], checklist: [],
-        gates: Object.fromEntries(Object.entries(t.gates || {}).map(([k, v]) => [k, { state: v, reasons: [] }])) }, j];
+        gates: Object.fromEntries(Object.entries(t.gates || {}).map(([k, v]) => [k, { state: v, reasons: (t.why || {})[k] || [] }])) }, j];
     }
     return [null, null];
   }
@@ -813,7 +814,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
       else box.append(dateRow("Ready for the next trade", "Enough is done for what waits on it to start, though this task isn't finished.", "handoff-" + r.id,
         (d) => edit({ action: "handoff", task_id: r.id, date: d })));
       if (me.pinned != null && !me.booked && !me.started) box.append(infoRow("Moved: starts no earlier than " + fmtD(me.pinned), "Set on the timeline.", "Back to the forecast", () => edit({ action: "clear_pin", task_id: r.id })));
-      if (!me.started && t.type !== "milestone") box.append(durationRow(t, ov));
+      if (t.type !== "milestone") box.append(durationRow(t, ov, me));
     }
 
     const pl = (P.preds[r.id] || []).filter((l) => P.byId[l.p].active), sl = (P.succs[r.id] || []).filter((l) => P.byId[l.s].active);
@@ -835,10 +836,11 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     it.addEventListener("submit", (e) => { e.preventDefault(); fn(i.value); });
     const ctl = el("div", "conn-ctl"); ctl.append(i, b); it.append(c, ctl); return it;
   }
-  function durationRow(t, ov) {
+  function durationRow(t, ov, me) {
     const cur = ov.dur && t.id in ov.dur ? ov.dur[t.id] : t.dur;
     const it = el("form", "item conn-row"); const c = el("div", "main");
-    c.append(el("div", "t", "Takes " + cur + " working day" + (cur === 1 ? "" : "s")), el("div", "m", "Change how long it takes on this job."));
+    c.append(el("div", "t", "Takes " + cur + " working day" + (cur === 1 ? "" : "s")),
+             el("div", "m", me.started ? "Under way since " + fmt(CoordPlan.iso(me.es)) + ", finishing " + fmt(CoordPlan.iso(me.ef)) + ". Running long? Add days here." : "Change how long it takes on this job."));
     const i = el("input"); i.type = "number"; i.min = "1"; i.max = "250"; i.step = "1"; i.value = cur; i.id = "f-dur-" + t.id; i.inputMode = "numeric"; i.setAttribute("aria-label", "Working days");
     const b = el("button", "btn", "Save"); b.type = "submit";
     it.addEventListener("submit", (e) => { e.preventDefault(); edit({ action: "set_duration", task_id: t.id, days: parseInt(i.value, 10) }); });
@@ -943,6 +945,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     const a = (k, label, fields, fn, o) => out.push(action(id + "-" + k, label, fields, fn, o));
     if (r.in_progress) {
       a("done", "Mark done", [["date", "date", today, "Finished on"]], (v) => edit({ action: "mark_done", task_id: id, date: v.date }), { save: "Mark done" });
+      a("restart", "Correct the start date", [["date", "date", r.start, "It started on"]], (v) => edit({ action: "mark_started", task_id: id, date: v.date }), { save: "Save" });
       return out;
     }
     if (r.type === "work") {
