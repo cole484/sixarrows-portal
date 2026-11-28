@@ -173,6 +173,7 @@ const ACTIONS = {
     const days = Number(b.days);
     need(Number.isInteger(days) && days >= 1 && days <= 250, 'Enter working days, 1 to 250');
     await c.query('update coord.tasks set duration_days = $2 where id = $1', [t.id, days]);
+    await mark(c, t.id, ['duration_days']);                 // the Notion sync leaves it alone from now on
     return { task: t, summary: `${days} working day${days === 1 ? '' : 's'}` };
   },
   // "Ready for next trade": what waits on this task may start from the day after.
