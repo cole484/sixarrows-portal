@@ -215,6 +215,42 @@ const ACTIONS = {
     const t = await task(c, b.succ_id);
     return { task: t, summary: `Default set to ${b.strength} for every job` };
   },
+  // ---- scope (interim, until the work-order link records acceptance) ----
+  // The newest scope for the visit is the one that counts. Its checklist is the
+  // task's definition of done, so the sub is accepting the steps listed there.
+  async scope_sent(c, b) {
+    const t = await task(c, b.task_id);
+    need(t.task_type === 'work', 'Only crew work has a scope');
+    need(t.sub_id, 'Assign a sub first: the scope goes to them');
+    const dod = (await c.query('select text from coord.task_dod_items where task_id = $1 order by sort', [t.id])).rows.map((r) => r.text).join('\n');
+    const cur = (await c.query(`select id, version, state from coord.scope_packages where task_id = $1 and state <> 'superseded'
+                                order by version desc limit 1`, [t.id])).rows[0];
+    if (cur && cur.state !== 'acknowledged') {
+      await c.query(`update coord.scope_packages set state = 'issued', issued_to_sub_id = $2, issued_at = now(),
+                     included = coalesce($3, included), definition_of_done = coalesce(definition_of_done, $4) where id = $1`,
+                    [cur.id, t.sub_id, b.note || null, dod || null]);
+    } else {
+      if (cur) await c.query(`update coord.scope_packages set state = 'superseded' where id = $1`, [cur.id]);
+      await c.query(`insert into coord.scope_packages (task_id, version, state, included, definition_of_done, issued_to_sub_id, issued_at, supersedes_id)
+                     values ($1, $2, 'issued', $3, $4, $5, now(), $6)`,
+                    [t.id, cur ? cur.version + 1 : 1, b.note || null, dod || null, t.sub_id, cur ? cur.id : null]);
+    }
+    return { task: t, summary: 'Scope sent' };
+  },
+  async scope_accepted(c, b) {
+    const t = await task(c, b.task_id);
+    need(t.task_type === 'work', 'Only crew work has a scope');
+    need(t.sub_id, 'Assign a sub first');
+    let cur = (await c.query(`select id, state from coord.scope_packages where task_id = $1 and state <> 'superseded'
+                              order by version desc limit 1`, [t.id])).rows[0];
+    if (!cur) {                                      // sent and accepted in one go
+      await ACTIONS.scope_sent(c, b);
+      cur = (await c.query(`select id, state from coord.scope_packages where task_id = $1 and state <> 'superseded'
+                            order by version desc limit 1`, [t.id])).rows[0];
+    }
+    await c.query(`update coord.scope_packages set state = 'acknowledged', acknowledged_at = now() where id = $1`, [cur.id]);
+    return { task: t, summary: 'Scope accepted by the sub' };
+  },
   async proposal(c, b) {
     need(UUID.test(b.proposal_id || ''), 'proposal_id is missing');
     const p = await c.query('select id, job_id, task_id, sub_id, kind, state, draft_body from coord.proposals where id = $1', [b.proposal_id]);

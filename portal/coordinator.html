@@ -954,6 +954,12 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
       a("asked", "I asked the sub", [], () => edit({ action: "mark_requested", task_id: id, start: r.start, end: r.end }), { direct: true });
       a("booked", "Booked", [["start", "date", r.confirmed || r.start, "Start"], ["end", "date", r.end, "End"]],
         (v) => edit({ action: "mark_booked", task_id: id, start: v.start, end: v.end }), { save: "Save booking" });
+      const sc = (r.gates || {}).scope;
+      if (!sc || sc.state !== "green") {
+        a("scope-sent", "Scope sent to the sub", [["note", "text", null, "Anything beyond the checklist (optional)"]],
+          (v) => edit({ action: "scope_sent", task_id: id, note: v.note || null }), { save: "Mark sent" });
+        a("scope-ok", "Sub accepted the scope", [], () => edit({ action: "scope_accepted", task_id: id }), { direct: true });
+      }
       a("price", "Price", [["amount", "number", null, "Accepted price ($)"], ["terms", "text", null, "Payment terms (optional)"]],
         (v) => edit({ action: "set_price", task_id: id, amount: v.amount, terms: v.terms }), { save: "Save price" });
       a("release", "Release the site", [], () => edit({ action: "release_site", task_id: id }), { direct: true });
