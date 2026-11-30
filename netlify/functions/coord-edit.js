@@ -113,10 +113,14 @@ const ACTIONS = {
     const t = await task(c, b.task_id);
     const amount = Number(b.amount);
     need(Number.isFinite(amount) && amount > 0, 'Enter the price');
-    await c.query(`update coord.commitments set status = 'superseded' where task_id = $1 and status = 'accepted'`, [t.id]);
-    await c.query(`insert into coord.commitments (job_id, task_id, sub_id, amount, payment_terms, status)
-                   values ($1, $2, $3, $4, $5, 'accepted')`, [t.job_id, t.id, t.sub_id, amount.toFixed(2), b.terms || null]);
-    return { task: t, summary: `Price $${amount.toLocaleString('en-US')}` };
+    // a price belongs to the task's Budget tab line and covers every visit on it
+    const line = (await c.query('select budget_line_id from coord.tasks where id = $1', [t.id])).rows[0].budget_line_id;
+    if (line) await c.query(`update coord.commitments set status = 'superseded' where budget_line_id = $1 and status = 'accepted'`, [line]);
+    else await c.query(`update coord.commitments set status = 'superseded' where task_id = $1 and status = 'accepted'`, [t.id]);
+    await c.query(`insert into coord.commitments (job_id, task_id, sub_id, budget_line_id, amount, payment_terms, status, accepted_by, accepted_at)
+                   values ($1, $2, $3, $4, $5, $6, 'accepted', $7, now())`,
+                  [t.job_id, t.id, t.sub_id, line, amount.toFixed(2), b.terms || null, b._by]);
+    return { task: t, summary: `Price $${amount.toLocaleString('en-US')}${line ? ' for its budget line' : ''}` };
   },
   // which kinds of work a sub does. From now on the coordinator owns this sub's
   // list. Notion is not changed.

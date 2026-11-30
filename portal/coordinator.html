@@ -291,7 +291,19 @@ body:not(.desk) .sheet form .btn.primary { bottom: calc(var(--tabh) + var(--safe
 :root { --nw: 300px }
 body:not(.desk) { --nw: 148px }
 .seg.mode { max-width: 280px }
-body.desk .d-head .seg.mode { width: 220px; flex: none }
+body.desk .d-head .seg.mode { width: 300px; flex: none }
+/* budget */
+.bline > button { min-height: 56px; gap: 12px }
+.bl-main { display: grid; min-width: 0; flex: 1; text-align: left }
+.bl-name { font-weight: 600 } .bl-sub { font-size: 12.5px; color: var(--muted); font-weight: 400 }
+.bl-nums { display: flex; gap: 10px; align-items: center; flex: none }
+.bl-body { padding: 0 0 10px; border-top: 1px dashed var(--line) }
+.bl-body > .note { padding: 8px 14px 0; margin: 0 }
+.item.quote { flex-wrap: wrap; align-items: flex-start }
+.item .m.sep { color: var(--warn) }
+.quote-ctl { flex-wrap: wrap }
+.quote-ctl select, .item > select { min-height: 40px; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; background: var(--bg); max-width: 280px }
+button.linkish { background: none; border: 0; padding: 0; text-align: left; color: inherit; cursor: pointer }
 body.desk .seg.mode button { min-height: 32px; padding: 6px; font-size: 13.5px }
 .tl { display: grid; gap: 10px; min-width: 0 }
 .tl-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
@@ -489,6 +501,8 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     if (h.startsWith("job-")) return { view: "job", job: h.slice(4) };
     if (h.startsWith("sub-")) return { view: "sub", id: h.slice(4) };
     if (h.startsWith("timeline-")) return { view: "timeline", job: h.slice(9) };
+    if (h.startsWith("budget-")) return { view: "budget", job: h.slice(7) };
+    if (h === "budget") return { view: "budget" };
     if (h === "timeline") return { view: "timeline" };
     if (h === "subs") return { view: "subs" };
     if (h === "people") return { view: "people" };
@@ -574,7 +588,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
       .forEach(([k, label, n]) => {
         const a = el("a"); a.href = "#" + k; a.append(svg(k), el("span", null, label));
         if (n) a.append(el("span", "badge", String(n)));
-        if (view === k || ((view === "task" || view === "timeline") && k === "board") || (["subs", "sub", "people"].includes(view) && k === "more")) a.setAttribute("aria-current", "page");
+        if (view === k || (["task", "timeline", "budget"].includes(view) && k === "board") || (["subs", "sub", "people"].includes(view) && k === "more")) a.setAttribute("aria-current", "page");
         tabs.append(a);
       });
   }
@@ -596,6 +610,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     else if (r.view === "subs") renderSubs(wrap);
     else if (r.view === "sub") renderSubPage(wrap, r.id);
     else if (r.view === "timeline") renderTimelinePage(wrap);
+    else if (r.view === "budget") renderBudget(wrap);
     else if (r.view === "people") renderPeople(wrap);
     else renderToday(wrap);
     if (r.view !== "timeline") window.scrollTo(0, 0);
@@ -705,9 +720,9 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
   // Board (the next 8 weeks, gate by gate) or Timeline (the whole job on a calendar)
   function modeSwitch(mode) {
     const seg = el("div", "seg mode");
-    [["board", "Board"], ["timeline", "Timeline"]].forEach(([k, t]) => {
+    [["board", "Board"], ["timeline", "Timeline"], ["budget", "Budget"]].forEach(([k, t]) => {
       const b = el("button", null, t); b.type = "button"; b.setAttribute("aria-pressed", String(mode === k));
-      b.addEventListener("click", () => go(desk() ? (k === "board" ? "job-" : "timeline-") + jobKey : (k === "board" ? "board" : "timeline")));
+      b.addEventListener("click", () => go(desk() ? (k === "board" ? "job-" : k + "-") + jobKey : k));
       seg.append(b);
     });
     return seg;
@@ -1300,18 +1315,184 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     return f;
   }
 
+
+  // ================================================================ budget
+  // The job's money against its Budget tab (Cole, Nov 29): every line, what it
+  // pays for, quotes waiting, the accepted price and how far it is from budget.
+  const BUDGET = {};
+  const usd = (n) => "$" + Math.round(Number(n) || 0).toLocaleString("en-US");
+  async function budgetCall(method, query, body) {
+    const r = await fetch(API + "coord-budget" + (query || ""), { method, cache: "no-store",
+      headers: { Authorization: "Bearer " + encodeURIComponent(passcode), "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+    const out = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(out.error || "That didn't work.");
+    return out;
+  }
+  async function budgetDo(body) {
+    try { const out = await budgetCall("POST", "", body); toast(out.summary || "Saved"); delete BUDGET[curJob().job_id]; openAct = null; render(); }
+    catch (x) { toast(x.message, true); }
+  }
+
+  function renderBudget(wrap) {
+    const j = curJob();
+    setTop("Budget", { asof: true });
+    if (!desk()) {
+      const seg = el("div", "seg");
+      jobs().forEach((x) => { const b = el("button", null, short(x.job)); b.type = "button"; b.setAttribute("aria-pressed", String(slug(x.job) === jobKey));
+        b.addEventListener("click", () => { jobKey = slug(x.job); render(); }); seg.append(b); });
+      wrap.append(seg, modeSwitch("budget"));
+    } else {
+      const head = el("div", "d-head"); const h = el("div");
+      h.append(el("h2", null, j.job), el("p", null, "Prices against the Budget tab. One accepted price per line covers every visit it pays for; green when it's no more than 5% over."));
+      head.append(h, modeSwitch("budget")); wrap.append(head);
+    }
+    const box = el("div", "stack"); wrap.append(box);
+    const cached = BUDGET[j.job_id];
+    if (cached) return budgetBody(box, j, cached);
+    box.append(el("div", "empty", "Reading the budget…"));
+    budgetCall("GET", "?job=" + encodeURIComponent(j.job_id)).then((d) => { BUDGET[j.job_id] = d; box.replaceChildren(); budgetBody(box, j, d); })
+      .catch((x) => { box.replaceChildren(el("div", "empty", x.message)); });
+  }
+
+  function budgetBody(box, j, d) {
+    const owner = isOwner();
+    const accepted = {}, quotes = {}, loose = [];
+    d.prices.forEach((p) => {
+      const k = p.budget_line_id;
+      if (p.status === "accepted" && k) accepted[k] = p;
+      else if (p.status === "proposed" && k) (quotes[k] = quotes[k] || []).push(p);
+      else if (p.status === "proposed") loose.push(p);
+    });
+    const byLine = {}; d.tasks.forEach((t) => { if (t.budget_line_id) (byLine[t.budget_line_id] = byLine[t.budget_line_id] || []).push(t); });
+    const total = d.lines.reduce((s, l) => s + l.budget, 0);
+    const committed = d.lines.reduce((s, l) => s + (accepted[l.id] ? accepted[l.id].amount : 0), 0);
+    const pricedBudget = d.lines.reduce((s, l) => s + (accepted[l.id] ? l.budget : 0), 0);
+    const over = d.lines.filter((l) => accepted[l.id] && l.budget && accepted[l.id].amount > l.budget * 1.05);
+    const open = d.lines.filter((l) => !accepted[l.id] && (byLine[l.id] || []).some((t) => t.type === "work"));
+
+    const tools = el("div", "subtools");
+    const synced = d.job.budget_synced_at ? "Read from the Budget tab " + new Date(d.job.budget_synced_at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) + ". It's read again every morning." : "The Budget tab is read at the next morning run.";
+    tools.append(el("span", "note", synced));
+    if (d.job.budget_sheet_url) { const a = el("a", "btn", "Open the sheet"); a.href = d.job.budget_sheet_url; a.target = "_blank"; a.rel = "noopener"; a.style.cssText = "display:inline-flex;align-items:center;text-decoration:none;color:inherit"; tools.append(a); }
+    box.append(tools);
+    if (!d.lines.length) { box.append(el("div", "empty", d.job.budget_sheet_url ? "The Budget tab is read at the next morning run." : "No budget sheet is linked for this job in the client portal.")); return; }
+
+    const st = el("div", desk() ? "d-stats" : "summary");
+    const stat = (label, v, sub, tone) => { const x = el("div", "stat" + (tone ? " " + tone : "")); x.append(el("label", null, label), el("b", null, v), el("span", null, sub)); st.append(x); };
+    stat("Budget", usd(total), d.lines.length + " lines on the Budget tab");
+    stat("Priced", usd(committed), "against " + usd(pricedBudget) + " of budget", committed > pricedBudget * 1.05 ? "bad" : committed ? "ok" : null);
+    stat("Crew lines to price", String(open.length), "lines paying for crew visits", open.length ? "bad" : "ok");
+    stat("Over by more than 5%", String(over.length), over.length ? over.map((l) => l.description).join(", ").slice(0, 60) : "none", over.length ? "bad" : "ok");
+    box.append(st);
+
+    if (loose.length) {
+      const sec = el("section", "sec"); const h = el("h2", null, "Quotes to place"); h.append(el("small", null, loose.length + " from the client's Drive folder")); sec.append(h);
+      const l = el("div", "list"); loose.forEach((p) => l.append(quoteRow(p, d, owner, true))); sec.append(l); box.append(sec);
+    }
+
+    let section = null, list = null;
+    d.lines.forEach((ln) => {
+      if (ln.section !== section) {
+        section = ln.section; const sec = el("section", "sec"); const secLines = d.lines.filter((x) => x.section === section);
+        const h = el("h2", null, section.replace(/^\d+\s+/, "")); h.append(el("small", null, usd(secLines.reduce((s, x) => s + x.budget, 0)))); sec.append(h);
+        list = el("div", "list"); sec.append(list); box.append(sec);
+      }
+      list.append(lineRow(ln, accepted[ln.id], quotes[ln.id] || [], byLine[ln.id] || [], d, owner));
+    });
+
+    const none = d.tasks.filter((t) => t.type === "work" && !t.budget_line_id && t.state !== "complete");
+    if (none.length) {
+      const sec = el("section", "sec"); const h = el("h2", null, "Crew visits with no budget line"); h.append(el("small", null, String(none.length))); sec.append(h);
+      sec.append(el("p", "note", "Their money dot stays red until they're paid from a line."));
+      const l = el("div", "list"); none.forEach((t) => l.append(visitRow(t, d, owner))); sec.append(l); box.append(sec);
+    }
+  }
+
+  function lineRow(ln, acc, qs, visits, d, owner) {
+    const key = "line-" + ln.id, isOpen = openAct === key;
+    const boxEl = el("div", "act bline" + (isOpen ? " open" : ""));
+    const head = el("button"); head.type = "button";
+    const left = el("span", "bl-main");
+    left.append(el("span", "bl-name", ln.description), el("span", "bl-sub", [ln.vendor, visits.length ? visits.length + (visits.length === 1 ? " task" : " tasks") : "no crew visits"].filter(Boolean).join(" · ")));
+    const right = el("span", "bl-nums");
+    right.append(el("span", "date", usd(ln.budget)));
+    if (acc) {
+      const diff = ln.budget ? (acc.amount / ln.budget - 1) * 100 : null;
+      right.append(el("span", "pill " + (diff == null ? "s-warn" : diff > 5 ? "s-bad" : "s-ok"), usd(acc.amount) + (diff == null ? "" : " (" + (diff > 0 ? "+" : "") + diff.toFixed(0) + "%)")));
+    } else if (qs.length) right.append(el("span", "pill s-warn", qs.length + (qs.length > 1 ? " quotes" : " quote")));
+    else if (visits.some((t) => t.type === "work")) right.append(el("span", "pill s-plain", "no price"));
+    head.append(left, right, svg("chev"));
+    head.addEventListener("click", () => { openAct = isOpen ? null : key; render(); });
+    boxEl.append(head);
+    if (!isOpen) return boxEl;
+    const body = el("div", "bl-body");
+    if (acc) body.append(el("p", "note", "Accepted " + usd(acc.amount) + (acc.vendor ? " from " + acc.vendor : acc.sub ? " from " + acc.sub : "") +
+      (acc.payment_terms ? " · terms: " + acc.payment_terms : " · no payment terms") + (acc.accepted_by ? " · by " + acc.accepted_by : "")));
+    qs.forEach((p) => body.append(quoteRow(p, d, owner, false, ln)));
+    if (visits.length) { body.append(el("div", "conn-h", "Pays for")); visits.forEach((t) => body.append(visitRow(t, d, owner))); }
+    boxEl.append(body);
+    return boxEl;
+  }
+
+  function quoteRow(p, d, owner, loose, ln) {
+    const r = el("div", "item quote");
+    const c = el("div", "main");
+    const diff = ln && ln.budget ? (p.amount / ln.budget - 1) * 100 : null;
+    c.append(el("div", "t", usd(p.amount) + " · " + (p.vendor || "Quote") + (diff == null ? "" : " (" + (diff > 0 ? "+" : "") + diff.toFixed(0) + "% vs budget)")));
+    const facts = [p.valid_until ? (p.valid_until < todayISO() ? "expired " : "good until ") + fmt(p.valid_until) : null,
+                   p.covers_whole_scope === false ? "does not cover the whole scope" : p.covers_whole_scope ? "covers the whole scope" : null].filter(Boolean);
+    if (facts.length) c.append(el("div", "m", facts.join(" · ")));
+    (p.priced_separately || []).forEach((x) => c.append(el("div", "m sep", "Priced separately: " + x)));
+    if (p.note) c.append(el("div", "m", p.note));
+    r.append(c);
+    if (owner) {
+      const ctl = el("form", "conn-ctl quote-ctl");
+      if (loose || !p.budget_line_id) {
+        const sel = el("select"); sel.id = "place-" + p.id; sel.setAttribute("aria-label", "Budget line");
+        const o0 = el("option", null, "Put on a line…"); o0.value = ""; sel.append(o0);
+        d.lines.forEach((l) => { const o = el("option", null, l.description + (l.vendor ? " (" + l.vendor + ")" : "")); o.value = l.id; sel.append(o); });
+        sel.addEventListener("change", () => { if (sel.value) budgetDo({ action: "place", commitment_id: p.id, line_id: sel.value }); });
+        ctl.append(sel);
+      } else {
+        const terms = el("input"); terms.type = "text"; terms.id = "terms-" + p.id; terms.placeholder = "Payment terms"; terms.setAttribute("aria-label", "Payment terms");
+        const ok = el("button", "btn primary", "Accept"); ok.type = "submit";
+        ctl.append(terms, ok);
+        ctl.addEventListener("submit", (e) => { e.preventDefault(); budgetDo({ action: "accept", commitment_id: p.id, terms: terms.value }); });
+      }
+      r.append(ctl);
+    }
+    return r;
+  }
+
+  function visitRow(t, d, owner) {
+    const r = el("div", "item");
+    const c = el("button", "main linkish"); c.type = "button";
+    c.append(el("div", "t", t.name), el("div", "m", (t.type === "work" ? "Crew visit" : "Material order") + (t.state === "complete" ? " · done" : t.state === "in_progress" ? " · under way" : "")));
+    c.addEventListener("click", () => openTask(t.id));
+    r.append(c);
+    if (owner) {
+      const sel = el("select"); sel.id = "line-of-" + t.id; sel.setAttribute("aria-label", "Paid from");
+      const o0 = el("option", null, "No budget line"); o0.value = ""; sel.append(o0);
+      d.lines.forEach((l) => { const o = el("option", null, l.description); o.value = l.id; if (l.id === t.budget_line_id) o.selected = true; sel.append(o); });
+      sel.addEventListener("change", () => budgetDo({ action: "link", task_id: t.id, line_id: sel.value || null }));
+      r.append(sel);
+    }
+    return r;
+  }
+
   // ================================================================ desktop
   function renderDesk() {
     const r = route();
     if (r.view === "sub") { panelSub = r.id; panelId = null; history.replaceState(null, "", "#subs"); return renderDesk(); }
     if (r.view === "task") { panelId = r.id; panelSub = null; const [, tj] = findTask(r.id); if (tj) jobKey = slug(tj.job); history.replaceState(null, "", "#job-" + jobKey); return renderDesk(); }
-    if ((r.view === "job" || r.view === "timeline") && jobs().some((j) => slug(j.job) === r.job)) { jobKey = r.job; try { localStorage.setItem("sa-coord-job", jobKey); } catch (e) {} }
+    if ((r.view === "job" || r.view === "timeline" || r.view === "budget") && jobs().some((j) => slug(j.job) === r.job)) { jobKey = r.job; try { localStorage.setItem("sa-coord-job", jobKey); } catch (e) {} }
     const view = r.view === "board" ? "job" : r.view;
     deskTop(view);
     const m = $("#main"); m.replaceChildren();
     const wrap = el("div", "stack"); m.append(wrap);
     if (view === "job") deskJob(wrap, curJob());
     else if (view === "timeline") deskTimeline(wrap, curJob());
+    else if (view === "budget") renderBudget(wrap);
     else if (view === "messages") {
       renderMessages(wrap); deskTop(view);
       const grid = el("div", "d-msgs"); wrap.querySelectorAll(".msg").forEach((x) => grid.append(x));
@@ -1330,7 +1511,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     const nav = el("nav", "nav"); nav.setAttribute("aria-label", "Sections");
     const link = (hash, label, n, on) => { const a = el("a", null, label); a.href = "#" + hash; if (n) a.append(el("span", "n", String(n))); if (on) a.setAttribute("aria-current", "page"); nav.append(a); };
     link("today", "Today", todayCount(), view === "today");
-    jobs().forEach((j) => link("job-" + slug(j.job), short(j.job), 0, (view === "job" || view === "timeline") && slug(j.job) === jobKey));
+    jobs().forEach((j) => link("job-" + slug(j.job), short(j.job), 0, (view === "job" || view === "timeline" || view === "budget") && slug(j.job) === jobKey));
     link("messages", "Messages", pendingMessages().length, view === "messages");
     link("subs", "Subs", 0, view === "subs");
     if (isOwner()) link("people", "People", 0, view === "people");
