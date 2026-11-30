@@ -448,7 +448,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     let r;
     try { r = await fetch(API + "coord-board", { headers: { Authorization: "Bearer " + encodeURIComponent(passcode) }, cache: "no-store" }); }
     catch (e) { return renderError(navigator.onLine === false ? "You're offline. Reconnect and try again." : "The coordinator didn't answer. Try again in a minute."); }
-    if (r.status === 401) { forget(); return renderLogin("That passcode didn't work."); }
+    if (r.status === 401) { forget(); return renderLogin("Please sign in again."); }
     const body = await r.json().catch(() => ({}));
     if (!r.ok) return renderError(body.error || "The coordinator returned an error.");
     if (!body.snapshot) return renderError("The coordinator hasn't run yet. It runs every weekday morning.");
@@ -465,7 +465,8 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     try {
       const r = await fetch(API + "coord-edit", { method: "POST", headers: { Authorization: "Bearer " + encodeURIComponent(passcode), "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       const body = await r.json().catch(() => ({}));
-      if (r.status === 401) { forget(); renderLogin("Your passcode has changed. Enter it again."); return false; }
+      if (r.status === 401) { forget(); renderLogin("Please sign in again."); return false; }
+      if (r.status === 403) { toast(body.error || "Your role can't do that.", true); return false; }
       if (!r.ok) { toast(body.error || "That didn't save.", true); return false; }
       toast((body.summary || "Saved") + ". The board updates within 30 minutes.");
       openAct = null;
@@ -490,6 +491,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     if (h.startsWith("timeline-")) return { view: "timeline", job: h.slice(9) };
     if (h === "timeline") return { view: "timeline" };
     if (h === "subs") return { view: "subs" };
+    if (h === "people") return { view: "people" };
     return { view: ["today", "board", "messages", "more"].includes(h) ? h : "today" };
   }
   function go(hash) { if (location.hash !== "#" + hash) location.hash = hash; else render(); }
@@ -518,6 +520,9 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
   const disagreements = () => jobs().flatMap((j) => (j.disagreements || []).map((d) => Object.assign({ job: j.job }, d)));
   const editedTasks = () => new Set((RES.edits || []).map((e) => e.task_id).filter(Boolean));
   const liveSubs = () => RES.subs || RES.snapshot.subs || [];
+  // what the signed-in person may change (the server checks it again)
+  const can = (action) => { const c = (RES && RES.me && RES.me.can) || []; return c === "*" || c.includes(action); };
+  const isOwner = () => !!(RES && RES.me && RES.me.role === "owner");
   const tradeName = (k) => ((RES.trades || []).find((t) => t.key === k) || {}).name || k;
 
   function statusOf(r) {
@@ -535,9 +540,11 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
   }
 
   function todayGroups() {
-    const g = { bookings: [], orders: [], calls: [], decisions: [], requests: [] };
+    const g = { releases: [], bookings: [], orders: [], calls: [], decisions: [], requests: [] };
     jobs().forEach((j) => {
       const t = j.today || {};
+      (t.releases || []).forEach((x) => g.releases.push({ job: j.job, id: x.id, name: x.task, date: x.start, pre: "starts", late: x.late,
+        sub: [x.sub || "No sub yet", j.pm ? "PM " + j.pm : null].filter(Boolean).join(" · ") }));
       (t.bookings || []).forEach((x) => g.bookings.push({ job: j.job, id: x.id, name: x.task, date: x.start, pre: "starts", late: x.late, sub: x.sub || "No sub assigned" }));
       (t.orders || []).forEach((x) => g.orders.push({ job: j.job, id: x.id, name: x.task, date: x.latest, pre: "by", late: x.level === "late" }));
       (t.calls || []).forEach((x) => g.calls.push({ job: j.job, id: x.id, name: x.task, date: x.since, pre: "ready", sub: x.authority ? "Call " + x.authority : "" }));
@@ -567,7 +574,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
       .forEach(([k, label, n]) => {
         const a = el("a"); a.href = "#" + k; a.append(svg(k), el("span", null, label));
         if (n) a.append(el("span", "badge", String(n)));
-        if (view === k || ((view === "task" || view === "timeline") && k === "board") || ((view === "subs" || view === "sub") && k === "more")) a.setAttribute("aria-current", "page");
+        if (view === k || ((view === "task" || view === "timeline") && k === "board") || (["subs", "sub", "people"].includes(view) && k === "more")) a.setAttribute("aria-current", "page");
         tabs.append(a);
       });
   }
@@ -589,22 +596,37 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     else if (r.view === "subs") renderSubs(wrap);
     else if (r.view === "sub") renderSubPage(wrap, r.id);
     else if (r.view === "timeline") renderTimelinePage(wrap);
+    else if (r.view === "people") renderPeople(wrap);
     else renderToday(wrap);
     if (r.view !== "timeline") window.scrollTo(0, 0);
   }
 
+  // Each person signs in with their email and passcode. Cole can leave the
+  // email empty and use the master passcode. The session stays on this device.
   function renderLogin(msg) {
     $("#tabs").hidden = true; setTop("Coordinator");
     const m = $("#main"); m.replaceChildren();
     const f = el("form", "login");
-    f.append(el("h1", null, "Six Arrows"), el("p", null, "Enter the coordinator passcode. It stays on this phone."));
+    f.append(el("h1", null, "Six Arrows"), el("p", null, "Sign in to the coordinator. You stay signed in on this device."));
     if (msg) f.append(el("p", "warn-text", msg));
+    const em = el("input"); em.type = "email"; em.id = "login-email"; em.autocomplete = "username"; em.placeholder = "Email";
+    em.setAttribute("aria-label", "Email"); em.autocapitalize = "off"; em.spellcheck = false;
     const inp = el("input"); inp.type = "password"; inp.id = "passcode"; inp.autocomplete = "current-password"; inp.required = true;
-    inp.setAttribute("aria-label", "Passcode"); inp.autocapitalize = "off"; inp.setAttribute("autocorrect", "off"); inp.spellcheck = false;
-    const b = el("button", "btn primary block", "Open the board"); b.type = "submit";
-    f.append(inp, b);
-    f.addEventListener("submit", (e) => { e.preventDefault(); passcode = inp.value.trim(); try { localStorage.setItem(KEY, passcode); } catch (x) {} load(); });
-    m.append(f); inp.focus();
+    inp.placeholder = "Passcode"; inp.setAttribute("aria-label", "Passcode"); inp.autocapitalize = "off"; inp.setAttribute("autocorrect", "off"); inp.spellcheck = false;
+    const b = el("button", "btn primary block", "Sign in"); b.type = "submit";
+    f.append(em, inp, b, el("p", "note", "Cole: leave the email empty to use the master passcode."));
+    f.addEventListener("submit", async (e) => {
+      e.preventDefault(); b.disabled = true;
+      try {
+        const r = await fetch(API + "coord-login", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: em.value.trim(), passcode: inp.value }) });
+        const body = await r.json().catch(() => ({}));
+        if (!r.ok) { b.disabled = false; return renderLogin(body.error || "That didn't work."); }
+        passcode = body.token; try { localStorage.setItem(KEY, passcode); } catch (x) {}
+        load();
+      } catch (x) { b.disabled = false; renderLogin("No connection. Try again."); }
+    });
+    m.append(f); (em.value ? inp : em).focus();
   }
 
   function renderError(text) {
@@ -612,7 +634,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     const m = $("#main"); const box = el("div", "login");
     box.append(el("p", null, text));
     const again = el("button", "btn primary block", "Try again"); again.type = "button"; again.addEventListener("click", load);
-    const code = el("button", "btn block", "Enter the passcode again"); code.type = "button"; code.addEventListener("click", () => { forget(); renderLogin(); });
+    const code = el("button", "btn block", "Sign in again"); code.type = "button"; code.addEventListener("click", () => { forget(); renderLogin(); });
     box.append(again, code); m.replaceChildren(box);
   }
 
@@ -629,7 +651,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     });
     wrap.append(sum);
     const g = todayGroups();
-    const sections = [["Book a sub", g.bookings], ["Orders to place", g.orders], ["Calls to make", g.calls], ["Client decisions", g.decisions], ["Requests", g.requests]];
+    const sections = [["Release the site", g.releases], ["Book a sub", g.bookings], ["Orders to place", g.orders], ["Calls to make", g.calls], ["Client decisions", g.decisions], ["Requests", g.requests]];
     let any = false;
     sections.forEach(([title, items]) => {
       if (!items.length) return; any = true;
@@ -701,7 +723,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     if (!window.CoordTimeline || !j.timeline) { into.append(el("div", "empty", "The timeline appears after the coordinator's next run.")); return; }
     const box = el("div"); box.dataset.job = slug(j.job); into.append(box);
     CoordTimeline.mount(box, {
-      T: j.timeline, edits: RES.edits, editable: desk(), selected: desk() ? panelId : null, view: tlView, scroll: tlScroll[slug(j.job)],
+      T: j.timeline, edits: RES.edits, editable: desk() && can("move_task"), selected: desk() ? panelId : null, view: tlView, scroll: tlScroll[slug(j.job)],
       onView: (v) => { tlView = v; try { localStorage.setItem("sa-coord-tl", JSON.stringify(v)); } catch (e) {} },
       onOpen: (id) => openTask(id),
       onSave: (payload) => edit(payload),
@@ -810,11 +832,12 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
 
     if (!me.done && !["external_gate", "milestone", "decision", "material_order"].includes(t.type)) {
       const handoff = ov.handoff && r.id in ov.handoff ? ov.handoff[r.id] : CoordPlan.dn(t.handoff);
-      if (handoff != null) box.append(infoRow("Ready for the next trade since " + fmtD(handoff), "What waits on this task can start.", "Clear", () => edit({ action: "handoff", task_id: r.id, date: null })));
+      if (!can("handoff")) {}
+      else if (handoff != null) box.append(infoRow("Ready for the next trade since " + fmtD(handoff), "What waits on this task can start.", "Clear", () => edit({ action: "handoff", task_id: r.id, date: null })));
       else box.append(dateRow("Ready for the next trade", "Enough is done for what waits on it to start, though this task isn't finished.", "handoff-" + r.id,
         (d) => edit({ action: "handoff", task_id: r.id, date: d })));
-      if (me.pinned != null && !me.booked && !me.started) box.append(infoRow("Moved: starts no earlier than " + fmtD(me.pinned), "Set on the timeline.", "Back to the forecast", () => edit({ action: "clear_pin", task_id: r.id })));
-      if (t.type !== "milestone") box.append(durationRow(t, ov, me));
+      if (can("clear_pin") && me.pinned != null && !me.booked && !me.started) box.append(infoRow("Moved: starts no earlier than " + fmtD(me.pinned), "Set on the timeline.", "Back to the forecast", () => edit({ action: "clear_pin", task_id: r.id })));
+      if (can("set_duration") && t.type !== "milestone") box.append(durationRow(t, ov, me));
     }
 
     const pl = (P.preds[r.id] || []).filter((l) => P.byId[l.p].active), sl = (P.succs[r.id] || []).filter((l) => P.byId[l.s].active);
@@ -861,6 +884,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     if (drives) m.append(el("span", "drives", " · sets the start"));
     c.append(m);
     head.append(c, svg("chev", "chev"));
+    if (!can("set_link")) { head.querySelector(".chev") && head.querySelector(".chev").remove(); head.disabled = true; return wrap; }
     head.addEventListener("click", () => {
       linkOpen = open ? null : key;
       if (desk()) { renderPanel(); return; }
@@ -942,7 +966,10 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
 
   function actionsFor(r) {
     const id = r.id, out = [], today = todayISO();
-    const a = (k, label, fields, fn, o) => out.push(action(id + "-" + k, label, fields, fn, o));
+    const ACT = { done: "mark_done", restart: "mark_started", sub: "assign_sub", asked: "mark_requested", booked: "mark_booked",
+                  "scope-sent": "scope_sent", "scope-ok": "scope_accepted", price: "set_price", release: "release_site",
+                  started: "mark_started", ordered: "mark_ordered", received: "mark_received", called: "mark_called" };
+    const a = (k, label, fields, fn, o) => { if (!ACT[k] || can(ACT[k])) out.push(action(id + "-" + k, label, fields, fn, o)); };
     if (r.in_progress) {
       a("done", "Mark done", [["date", "date", today, "Finished on"]], (v) => edit({ action: "mark_done", task_id: id, date: v.date }), { save: "Mark done" });
       a("restart", "Correct the start date", [["date", "date", r.start, "It started on"]], (v) => edit({ action: "mark_started", task_id: id, date: v.date }), { save: "Save" });
@@ -996,6 +1023,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
         const undo = el("button", "btn", "Undo"); undo.type = "button"; undo.style.flex = "none";
         undo.addEventListener("click", () => edit({ action: "proposal", proposal_id: p.id, decision: "undo" })); row.append(undo);
       } else {
+        if (!can("proposal")) { row.append(el("span", "decided skipped", "Waiting for Cole's approval")); ta.disabled = true; c.append(row); wrap.append(c); return; }
         const ok = el("button", "btn primary", "Approve"); ok.type = "button"; ok.addEventListener("click", () => edit({ action: "proposal", proposal_id: p.id, decision: "approved", final_body: ta.value }));
         const skip = el("button", "btn", "Skip"); skip.type = "button"; skip.addEventListener("click", () => edit({ action: "proposal", proposal_id: p.id, decision: "skipped" }));
         row.append(ok, skip);
@@ -1010,7 +1038,12 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     if (!desk()) {
       const l = el("div", "list"); const a = el("a", "item"); a.href = "#subs";
       const c = el("div", "main"); c.append(el("div", "t", "Subs and the work they do"), el("div", "m", "Who to pick for each kind of work"));
-      a.append(c, svg("chev", "chev")); l.append(a); wrap.append(l);
+      a.append(c, svg("chev", "chev")); l.append(a);
+      if (isOwner()) {
+        const pp = el("a", "item"); pp.href = "#people"; const pc = el("div", "main");
+        pc.append(el("div", "t", "People"), el("div", "m", "Who can sign in, and what they can change")); pp.append(pc, svg("chev", "chev")); l.append(pp);
+      }
+      wrap.append(l);
     }
     const ds = disagreements();
     const sec = el("section", "sec"); const h = el("h2", null, "Board vs Notion"); h.append(el("small", null, String(ds.length))); sec.append(h);
@@ -1039,13 +1072,19 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     Object.values(TYPES).forEach(([n, d]) => tl.append(el("dt", null, n), el("dd", null, d))); types.append(tl); wrap.append(types);
 
     const app = el("section", "sec"); app.append(el("h2", null, "On your iPhone"));
-    app.append(el("p", "note", "In Safari, tap Share, then Add to Home Screen. It opens like an app. You'll enter the passcode once more there."));
+    app.append(el("p", "note", "In Safari, tap Share, then Add to Home Screen. It opens like an app. You'll sign in once more there."));
     wrap.append(app);
 
     const lib = RES.snapshot.library || {};
     wrap.append(el("p", "note", "Run of " + fmtY(RES.snapshot.generated) + " · library " + (lib.id || "") + " · " + (lib.task_count || "") + " tasks"));
-    const out = el("button", "btn block", "Forget the passcode on this phone"); out.type = "button";
-    out.addEventListener("click", () => { forget(); RES = null; renderLogin(); }); wrap.append(out);
+    const me = RES.me || {};
+    const acct = el("section", "sec"); acct.append(el("h2", null, "You"));
+    acct.append(el("p", "note", "Signed in as " + (me.name || "?") + " (" + ({ owner: "owner", pm: "PM", viewer: "view only" }[me.role] || me.role) + ")" +
+      (me.master ? " with the master passcode." : ".")));
+    if (!me.master) acct.append(myPasscodeForm());
+    const out = el("button", "btn block", "Sign out on this device"); out.type = "button";
+    out.addEventListener("click", () => { forget(); RES = null; renderLogin(); }); acct.append(out);
+    wrap.append(acct);
   }
 
 
@@ -1155,6 +1194,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     f.append(grid);
     const save = el("button", "btn primary block", "Save"); save.type = "submit"; save.style.marginTop = "12px"; f.append(save);
     f.addEventListener("submit", (e) => { e.preventDefault(); edit({ action: "set_trades", sub_id: s.id, trades: [...grid.querySelectorAll("input:checked")].map((x) => x.value) }); });
+    if (!can("set_trades")) { save.remove(); grid.querySelectorAll("input").forEach((x) => { x.disabled = true; }); }
     box.append(f);
     const n = el("section", "sec"); n.append(el("h2", null, "Notion says"));
     n.append((s.notion_trades || []).length ? chips(s.notion_trades, "muted") : el("p", "note", "Nothing in Notion's Trade field."));
@@ -1171,6 +1211,93 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
       w.append(l); box.append(w);
     }
     into.append(box);
+  }
+
+
+  // ================================================================ people
+  // The owner adds people, sets their role and hands them a starting passcode.
+  // Roles: owner (everything), PM (field updates, scheduling and the timeline),
+  // view only. Anyone can change their own passcode under More.
+  const ROLE_NAME = { owner: "Owner", pm: "PM", viewer: "View only" };
+  const ROLE_HELP = { owner: "Everything, including people and prices", pm: "Release the site, started and done, book subs, scope, timeline",
+                      viewer: "Looks, changes nothing" };
+  async function people(method, body) {
+    const r = await fetch(API + "coord-people", { method, headers: { Authorization: "Bearer " + encodeURIComponent(passcode), "Content-Type": "application/json" },
+      body: body ? JSON.stringify(body) : undefined, cache: "no-store" });
+    const out = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(out.error || "That didn't save.");
+    return out;
+  }
+  function renderPeople(wrap) {
+    setTop("People", { back: true, backLabel: "More" });
+    if (!isOwner()) { wrap.append(el("div", "empty", "Only the owner manages people.")); return; }
+    wrap.append(el("p", "note", "Each person signs in with their own email and passcode. Give them their starting passcode yourself; they can change it under More."));
+    const list = el("div", "list"); list.append(el("div", "item", "Loading…")); wrap.append(list);
+    const roleSelect = (val, id) => { const sel = el("select"); sel.id = id; Object.keys(ROLE_NAME).forEach((k) => { const o = el("option", null, ROLE_NAME[k] + ": " + ROLE_HELP[k]); o.value = k; if (k === val) o.selected = true; sel.append(o); }); return sel; };
+    people("GET").then(({ people: ps }) => {
+      list.replaceChildren();
+      if (!ps.length) list.append(el("div", "item", "Nobody yet besides you (signed in with the master passcode)."));
+      ps.forEach((p) => {
+        const box = el("div", "act" + (openAct === "person-" + p.id ? " open" : ""));
+        const head = el("button"); head.type = "button";
+        const left = el("span"); left.append(document.createTextNode(p.name + " · " + ROLE_NAME[p.role] + (p.active ? "" : " · switched off")));
+        head.append(left, svg("chev"));
+        const f = el("form"); f.hidden = openAct !== "person-" + p.id;
+        f.append(el("p", "note", p.email + (p.last_login_at ? " · last signed in " + fmt(String(p.last_login_at).slice(0, 10)) : " · hasn't signed in yet")));
+        const lr = el("label", null, "Role"); const rs = roleSelect(p.role, "role-" + p.id); lr.append(rs); f.append(lr);
+        const lp = el("label", null, "New passcode (optional, at least 8 characters)"); const pi = el("input"); pi.type = "text"; pi.id = "pass-" + p.id; pi.autocomplete = "off"; lp.append(pi); f.append(lp);
+        const row = el("div", "row");
+        const save = el("button", "btn primary", "Save"); save.type = "submit";
+        const toggle = el("button", "btn", p.active ? "Switch off" : "Switch back on"); toggle.type = "button";
+        row.append(save, toggle); f.append(row);
+        f.addEventListener("submit", async (e) => {
+          e.preventDefault();
+          try {
+            if (rs.value !== p.role) await people("POST", { action: "update", id: p.id, role: rs.value });
+            if (pi.value) await people("POST", { action: "reset", id: p.id, passcode: pi.value });
+            toast("Saved " + p.name + (pi.value ? ". Give them the new passcode." : "")); openAct = null; render();
+          } catch (x) { toast(x.message, true); }
+        });
+        toggle.addEventListener("click", async () => {
+          try { await people("POST", { action: "update", id: p.id, active: !p.active }); toast(p.active ? p.name + " can no longer sign in" : p.name + " can sign in again"); openAct = null; render(); }
+          catch (x) { toast(x.message, true); }
+        });
+        head.addEventListener("click", () => { openAct = openAct === "person-" + p.id ? null : "person-" + p.id; box.classList.toggle("open"); f.hidden = !box.classList.contains("open"); });
+        box.append(head, f); list.append(box);
+      });
+    }).catch((x) => { list.replaceChildren(el("div", "item", x.message)); });
+
+    const add = el("section", "sec"); add.append(el("h2", null, "Add a person"));
+    const f = el("form", "act open"); f.style.padding = "14px";
+    const fld = (label, inp) => { const l = el("label", null, label); l.append(inp); f.append(l); return inp; };
+    const nm = fld("Name", Object.assign(el("input"), { type: "text", id: "new-name", autocomplete: "off" }));
+    const em = fld("Email", Object.assign(el("input"), { type: "email", id: "new-email", autocomplete: "off" }));
+    const rl = fld("Role", roleSelect("pm", "new-role"));
+    const pw = fld("Starting passcode (at least 8 characters)", Object.assign(el("input"), { type: "text", id: "new-pass", autocomplete: "off" }));
+    const go = el("button", "btn primary block", "Add"); go.type = "submit"; f.append(go);
+    f.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try { await people("POST", { action: "add", name: nm.value, email: em.value, role: rl.value, passcode: pw.value }); toast("Added " + nm.value + ". Give them their passcode."); render(); }
+      catch (x) { toast(x.message, true); }
+    });
+    add.append(f); wrap.append(add);
+  }
+
+  function myPasscodeForm() {
+    const f = el("form", "act"); const head = el("button"); head.type = "button"; head.append(el("span", null, "Change my passcode"), svg("chev"));
+    const body = el("div"); body.hidden = true; body.style.cssText = "display:grid;gap:10px;padding:0 14px 14px";
+    const cur = Object.assign(el("input"), { type: "password", id: "my-current", autocomplete: "current-password" });
+    const nxt = Object.assign(el("input"), { type: "password", id: "my-next", autocomplete: "new-password" });
+    const l1 = el("label", null, "Current passcode"); l1.append(cur); const l2 = el("label", null, "New passcode (at least 8 characters)"); l2.append(nxt);
+    const go = el("button", "btn primary block", "Change it"); go.type = "submit";
+    body.append(l1, l2, go); f.append(head, body);
+    head.addEventListener("click", () => { body.hidden = !body.hidden; f.classList.toggle("open", !body.hidden); });
+    f.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try { await people("POST", { action: "my_passcode", current: cur.value, next: nxt.value }); toast("Passcode changed"); cur.value = nxt.value = ""; body.hidden = true; }
+      catch (x) { toast(x.message, true); }
+    });
+    return f;
   }
 
   // ================================================================ desktop
@@ -1192,6 +1319,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     }
     else if (view === "more") { wrap.classList.add("d-narrow"); renderMore(wrap); deskTop(view); }
     else if (view === "subs") { renderSubs(wrap); deskTop(view); }
+    else if (view === "people") { wrap.classList.add("d-narrow"); renderPeople(wrap); deskTop(view); }
     else deskToday(wrap);
     renderPanel();
   }
@@ -1205,7 +1333,8 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     jobs().forEach((j) => link("job-" + slug(j.job), short(j.job), 0, (view === "job" || view === "timeline") && slug(j.job) === jobKey));
     link("messages", "Messages", pendingMessages().length, view === "messages");
     link("subs", "Subs", 0, view === "subs");
-    link("more", "Board vs Notion", disagreements().length, view === "more");
+    if (isOwner()) link("people", "People", 0, view === "people");
+    link("more", "More", disagreements().length, view === "more");
     top.append(nav);
     const a = el("div", "asof", "Calculated " + new Date(RES.calculated_at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }));
     top.append(a);
@@ -1250,7 +1379,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     wrap.append(js);
     const g = todayGroups();
     const groups = el("div", "d-groups");
-    [["Book a sub", g.bookings, "Assign, ask, then mark booked"], ["Orders to place", g.orders, "By the latest order date"], ["Calls to make", g.calls, "Inspections ready to call"],
+    [["Release the site", g.releases, "PM: the house is ready for this crew"], ["Book a sub", g.bookings, "Assign, ask, then mark booked"], ["Orders to place", g.orders, "By the latest order date"], ["Calls to make", g.calls, "Inspections ready to call"],
      ["Client decisions", g.decisions, "Due before the order they feed"], ["Requests", g.requests, "Utilities and 811"]].forEach(([title, items, sub]) => {
       if (!items.length) return;
       const box = el("section", "d-group"); const h3 = el("h3", null, title + " · " + items.length); h3.append(el("small", null, sub)); box.append(h3);

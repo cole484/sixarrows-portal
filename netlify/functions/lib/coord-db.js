@@ -5,9 +5,10 @@
 //
 // Env:
 //   COORD_DATABASE_URL  Postgres connection string for coord_app (Supabase pooler)
-//   COORD_TOKEN         passcode the coordinator page sends; no default, ever
+//   COORD_TOKEN         the owner's master passcode; also the root of the key that
+//                       signs everyone's sessions, so changing it signs everyone out
 import pg from 'pg';
-import { timingSafeEqual } from 'node:crypto';
+import { timingSafeEqual, createHmac, createHash, scryptSync, randomBytes } from 'node:crypto';
 
 let pool = null;
 
@@ -61,4 +62,70 @@ export function json(statusCode, body) {
     headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
     body: JSON.stringify(body),
   };
+}
+
+
+// ------------------------------------------------------------------ people
+// Each person signs in with their email and passcode and gets a signed session
+// (30 days). The owner's master passcode (COORD_TOKEN) still works on its own,
+// so the owner cannot be locked out. Roles decide what someone may change.
+export const CAN = {
+  owner: '*',
+  pm: ['release_site', 'mark_started', 'mark_done', 'mark_called', 'mark_ordered', 'mark_received',
+       'handoff', 'move_task', 'clear_pin', 'set_duration', 'assign_sub', 'mark_requested', 'mark_booked',
+       'scope_sent', 'scope_accepted'],
+  viewer: [],
+};
+export const may = (me, action) => !!me && (CAN[me.role] === '*' || (CAN[me.role] || []).includes(action));
+
+const SESSION_DAYS = 30;
+const key = () => createHash('sha256').update('coord-session|' + (process.env.COORD_TOKEN || '')).digest();
+const b64 = (buf) => Buffer.from(buf).toString('base64url');
+
+export function hashPasscode(pass) {
+  const salt = randomBytes(16);
+  return `scrypt$16384$${b64(salt)}$${b64(scryptSync(pass, salt, 32, { N: 16384 }))}`;
+}
+export function checkPasscode(pass, stored) {
+  if (!stored || !pass) return false;
+  const [kind, n, salt, hash] = stored.split('$');
+  if (kind !== 'scrypt') return false;
+  const want = Buffer.from(hash, 'base64url');
+  const got = scryptSync(pass, Buffer.from(salt, 'base64url'), want.length, { N: Number(n) });
+  return timingSafeEqual(want, got);
+}
+export function masterPasscode(pass) {
+  const want = process.env.COORD_TOKEN || '';
+  if (!want || !pass) return false;
+  const a = Buffer.from(want), b = Buffer.from(pass);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+export function signSession(person) {
+  const body = b64(JSON.stringify({ pid: person.id || null, name: person.name, role: person.role,
+                                    exp: Date.now() + SESSION_DAYS * 86400000 }));
+  return 'v1.' + body + '.' + b64(createHmac('sha256', key()).update(body).digest());
+}
+
+// Who is calling: {id, name, role, email} or null. A person's session is
+// checked against the people table on every call, so a deactivated person or
+// a changed role takes effect at once.
+export async function who(event) {
+  if (!process.env.COORD_TOKEN) return null;
+  let got = (event.headers?.authorization || event.headers?.Authorization || '').replace(/^Bearer\s+/i, '');
+  try { got = decodeURIComponent(got); } catch { /* not encoded */ }
+  if (!got) return null;
+  if (got.startsWith('v1.')) {
+    const [, body, sig] = got.split('.');
+    if (!body || !sig) return null;
+    const want = createHmac('sha256', key()).update(body).digest();
+    const have = Buffer.from(sig, 'base64url');
+    if (want.length !== have.length || !timingSafeEqual(want, have)) return null;
+    let p; try { p = JSON.parse(Buffer.from(body, 'base64url').toString()); } catch { return null; }
+    if (!p.exp || p.exp < Date.now()) return null;
+    if (!p.pid) return p.role === 'owner' ? { id: null, name: p.name || 'Owner', role: 'owner', master: true } : null;
+    const r = await db().query('select id, name, email, role, active from coord.people where id = $1', [p.pid]);
+    const person = r.rows[0];
+    return person && person.active ? { id: person.id, name: person.name, email: person.email, role: person.role } : null;
+  }
+  return masterPasscode(got) ? { id: null, name: 'Cole', role: 'owner', master: true } : null;
 }

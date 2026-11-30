@@ -2,7 +2,7 @@
 // GET: the coordinator's latest board, plus what has changed since it was
 // calculated: drafts decided and edits made on the board, so the page can show
 // them straight away. The coordinator recalculates within 30 minutes of an edit.
-import { authorized, db, json } from './lib/coord-db.js';
+import { db, json, who, CAN } from './lib/coord-db.js';
 
 export const handler = async (event) => {
   if (event.httpMethod !== 'GET') return json(405, { error: 'GET only' });
@@ -12,7 +12,8 @@ export const handler = async (event) => {
     catch (e) { return json(503, { database: 'unreachable', reason: String(e.message).replace(/postgres(ql)?:\/\/[^@]*@/g, 'postgresql://***@').slice(0, 200) }); }
   }
   if (!process.env.COORD_TOKEN) return json(500, { error: 'COORD_TOKEN is not configured' });
-  if (!authorized(event)) return json(401, { error: 'Wrong or missing passcode' });
+  const me = await who(event);
+  if (!me) return json(401, { error: 'Sign in again' });
   try {
     const pool = db();
     const snap = await pool.query(
@@ -21,7 +22,7 @@ export const handler = async (event) => {
     const s = snap.rows[0];
     const edits = await pool.query(
       `select at, task_id, proposal_id, payload from coord.action_log
-        where actor = 'cole' and at > $1 order by at`, [s.created_at]);
+        where actor in ('cole', 'pm') and at > $1 order by at`, [s.created_at]);
     const ids = (s.data.proposals || []).map((p) => p.id);
     const decided = ids.length ? await pool.query(
       `select id, state, final_body, edited, decided_at from coord.proposals
@@ -38,6 +39,7 @@ export const handler = async (event) => {
         group by s.id order by s.legal_name`);
     const trades = await pool.query(`select key, name from coord.trades where is_crew order by name`);
     return json(200, {
+      me: { name: me.name, role: me.role, master: !!me.master, can: CAN[me.role] },
       subs: subs.rows, trades: trades.rows,
       snapshot: s.data,
       calculated_at: s.created_at,

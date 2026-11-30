@@ -6,7 +6,7 @@
 // instead of overwriting them.
 //
 // Body: { action, task_id | proposal_id, ...fields }
-import { authorized, json, tx } from './lib/coord-db.js';
+import { json, tx, who, may } from './lib/coord-db.js';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const UUID = /^[0-9a-f-]{36}$/i;
@@ -106,7 +106,7 @@ const ACTIONS = {
   async release_site(c, b) {
     const t = await task(c, b.task_id);
     need(t.task_type === 'work', 'Only crew work is released');
-    await c.query(`update coord.tasks set released_at = now(), released_by = 'cole' where id = $1`, [t.id]);
+    await c.query(`update coord.tasks set released_at = now(), released_by = $2 where id = $1`, [t.id, b._by]);
     return { task: t, summary: 'Site released' };
   },
   async set_price(c, b) {
@@ -206,10 +206,10 @@ const ACTIONS = {
                              where a.id = $1 and b.id = $2`, [b.pred_id, b.succ_id]);
     need(k.rows.length && k.rows[0].p && k.rows[0].s, 'Only library tasks have a default');
     await c.query(`insert into coord.link_strength_defaults (predecessor_key, successor_key, strength, lag_days, decided_by, reason)
-                   values ($1, $2, $3, $4, 'cole', 'Set on the timeline')
+                   values ($1, $2, $3, $4, 'cole', 'Set on the timeline by ' || $5)
                    on conflict (predecessor_key, successor_key) do update set strength = excluded.strength,
                      lag_days = excluded.lag_days, decided_by = 'cole', reason = excluded.reason, updated_at = now()`,
-                  [k.rows[0].p, k.rows[0].s, b.strength, lag]);
+                  [k.rows[0].p, k.rows[0].s, b.strength, lag, b._by]);
     await c.query(`update coord.task_dependencies set strength = null, lag_days = 0
                    where predecessor_task_id = $1 and successor_task_id = $2`, [b.pred_id, b.succ_id]);
     const t = await task(c, b.succ_id);
@@ -266,8 +266,8 @@ const ACTIONS = {
     need(cur.state === 'pending', 'Already decided');
     const final = b.decision === 'approved' ? (b.final_body || cur.draft_body) : null;
     const edited = b.decision === 'approved' && final.trim() !== (cur.draft_body || '').trim();
-    await c.query(`update coord.proposals set state = $2, final_body = $3, edited = $4, decided_by = 'cole',
-                   decided_at = now() where id = $1`, [cur.id, b.decision, final, edited]);
+    await c.query(`update coord.proposals set state = $2, final_body = $3, edited = $4, decided_by = $5,
+                   decided_at = now() where id = $1`, [cur.id, b.decision, final, edited, b._by]);
     return { task: { id: cur.task_id, job_id: cur.job_id }, sub: cur.sub_id, proposal: cur.id,
              summary: b.decision === 'skipped' ? 'Skipped' : edited ? 'Approved with edits' : 'Approved' };
   },
@@ -276,18 +276,24 @@ const ACTIONS = {
 export const handler = async (event) => {
   if (event.httpMethod !== 'POST') return json(405, { error: 'POST only' });
   if (!process.env.COORD_TOKEN) return json(500, { error: 'COORD_TOKEN is not configured' });
-  if (!authorized(event)) return json(401, { error: 'Wrong or missing passcode' });
+  let me;
+  try { me = await who(event); } catch (e) { return json(500, { error: e.message }); }
+  if (!me) return json(401, { error: 'Sign in again' });
   let body;
   try { body = JSON.parse(event.body || '{}'); } catch { return json(400, { error: 'Body is not JSON' }); }
   const fn = ACTIONS[body.action];
   if (!fn) return json(400, { error: `Unknown action ${body.action}` });
+  if (!may(me, body.action)) return json(403, { error: `Your role (${me.role}) can't do that. Ask Cole if it should.` });
+  const input = Object.assign({}, body); delete input._by;
+  body._by = me.name;
   try {
     const out = await tx(async (c) => {
       const r = await fn(c, body);
-      await c.query(`insert into coord.action_log (actor, action, job_id, task_id, sub_id, proposal_id, payload)
-                     values ('cole', $1, $2, $3, $4, $5, $6)`,
-                    [body.action, r.task?.job_id || null, r.task?.id || null, r.sub || null, r.proposal || null,
-                     JSON.stringify({ source: 'portal board', summary: r.summary, input: body })]);
+      await c.query(`insert into coord.action_log (actor, action, job_id, task_id, sub_id, proposal_id, person_id, payload)
+                     values ($1, $2, $3, $4, $5, $6, $7, $8)`,
+                    [me.role === 'owner' ? 'cole' : 'pm', body.action, r.task?.job_id || null, r.task?.id || null,
+                     r.sub || null, r.proposal || null, me.id,
+                     JSON.stringify({ source: 'portal board', by: me.name, summary: r.summary, input })]);
       return r;
     });
     return json(200, { ok: true, summary: out.summary });
