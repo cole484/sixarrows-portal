@@ -106,6 +106,26 @@ const ACTIONS = {
                    scheduled_for = $2 where task_id = $1`, [t.id, DATE.test(b.date || '') ? b.date : null]);
     return { task: t, summary: b.date ? `Called; scheduled ${b.date}` : 'Called' };
   },
+  // the three checkboxes on a crew visit can be unticked: a tap by mistake is
+  // undone the same way it was made, and the log keeps both
+  async unmark_requested(c, b) {
+    const t = await task(c, b.task_id);
+    await c.query(`update coord.bookings set state = 'cancelled' where task_id = $1 and state = 'requested'`, [t.id]);
+    return { task: t, summary: 'No longer marked as asked' };
+  },
+  async unrelease_site(c, b) {
+    const t = await task(c, b.task_id);
+    await c.query(`update coord.tasks set released_at = null, released_by = null where id = $1`, [t.id]);
+    return { task: t, summary: 'Site release taken back' };
+  },
+  async scope_unaccept(c, b) {
+    const t = await task(c, b.task_id);
+    const r = await c.query(`update coord.scope_packages set state = 'issued', acknowledged_at = null
+                             where id = (select id from coord.scope_packages where task_id = $1 and state = 'acknowledged'
+                                         order by version desc limit 1) returning id`, [t.id]);
+    need(r.rows.length, 'The scope is not marked accepted');
+    return { task: t, summary: 'Scope back to sent, not accepted' };
+  },
   async release_site(c, b) {
     const t = await task(c, b.task_id);
     need(t.task_type === 'work', 'Only crew work is released');

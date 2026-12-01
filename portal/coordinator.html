@@ -142,7 +142,20 @@ svg { max-width: 24px; max-height: 24px }
 .act.open > button svg { transform: rotate(90deg) }
 .act form { display: grid; gap: 10px; padding: 0 14px 14px }
 .act label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); font-weight: 500 }
-.act input, .act select { width: 100%; min-height: 46px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg) }
+.act input, .act select { width: 100%; min-width: 0; min-height: 46px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg) }
+/* iPhone draws date boxes at their own width and height unless told not to */
+.act input[type=date] { -webkit-appearance: none; appearance: none; display: block; height: 46px; line-height: 24px; text-align: left }
+.act input[type=date]::-webkit-date-and-time-value { text-align: left }
+.act .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px }
+.act .pair label { min-width: 0 }
+.act.chk > button { justify-content: flex-start; gap: 12px; padding: 10px 14px; cursor: pointer }
+.act.chk .box { flex: none; width: 24px; height: 24px; border: 2px solid var(--line-strong, var(--muted)); border-radius: 7px; display: grid; place-items: center; background: var(--bg) }
+.act.chk .box svg { width: 16px; height: 16px; color: #fff; opacity: 0 }
+.act.chk.on .box { background: var(--ok); border-color: var(--ok) }
+.act.chk.on .box svg { opacity: 1 }
+.act.chk .lbl { display: grid; gap: 2px }
+.act.chk .lbl small { font: 400 13px var(--f-body); color: var(--muted) }
+.act.chk > button:disabled { opacity: .6 }
 .btn { min-height: 48px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); font-weight: 600; padding: 0 16px }
 .btn.primary { background: var(--sage); border-color: var(--sage); color: #fff }
 .btn.block { width: 100% }
@@ -296,6 +309,7 @@ body.desk .act > button { min-height: 42px }
 .subtools input { flex: 1; min-width: 180px }
 .diffrow { display: grid; grid-template-columns: 64px 1fr; gap: 6px 10px; align-items: center; font-size: 13px; color: var(--muted) }
 .d-table td.tr-cell { min-width: 220px }
+.act form .btn.primary { position: static !important; box-shadow: none !important }
 .panel form .btn.primary, body:not(.desk) .sheet form .btn.primary { position: sticky; bottom: calc(var(--safe-b) + 8px); box-shadow: 0 6px 18px rgba(0,0,0,.15) }
 body:not(.desk) .sheet form .btn.primary { bottom: calc(var(--tabh) + var(--safe-b) + 8px) }
 
@@ -474,6 +488,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     messages: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 5.5h16v11H9l-5 4v-15z"/></svg>',
     more: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5.5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="18.5" cy="12" r="1.8"/></svg>',
     chev: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3l5 5-5 5"/></svg>',
+    tick: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-7"/></svg>',
     back: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3L5 8l5 5"/></svg>',
   };
   const svg = (name, cls) => { const s = el("span"); s.innerHTML = ICON[name]; const g = s.firstChild; g.setAttribute("aria-hidden", "true"); if (cls) g.setAttribute("class", cls); return g; };
@@ -1074,20 +1089,56 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     box.append(head);
     const f = el("form"); f.hidden = openAct !== key;
     const inputs = {};
-    fields.forEach(([name, type, value, text, options]) => {
+    let pair = null;
+    fields.forEach(([name, type, value, text, options], n) => {
       const lab = el("label", null, text); let i;
       if (type === "select") { i = el("select"); options.forEach(([v, t, dis]) => { const o = el("option", null, t); o.value = v; if (dis) o.disabled = true; i.append(o); }); }
       else { i = el("input"); i.type = type; if (value != null) i.value = value; if (type === "number") { i.min = "0"; i.step = "0.01"; i.inputMode = "decimal"; } }
-      i.id = "f-" + key + "-" + name; inputs[name] = i; lab.append(i); f.append(lab);
+      i.id = "f-" + key + "-" + name; inputs[name] = i; lab.append(i);
+      // two dates in a row (start and end) share a line
+      if (type === "date" && fields[n + 1] && fields[n + 1][1] === "date") { pair = el("div", "pair"); pair.append(lab); f.append(pair); }
+      else if (pair && type === "date") { pair.append(lab); pair = null; }
+      else f.append(lab);
     });
     const save = el("button", "btn primary block", opts.save || "Save"); save.type = "submit"; f.append(save);
     f.addEventListener("submit", (e) => { e.preventDefault(); const v = {}; Object.entries(inputs).forEach(([k, i]) => { v[k] = i.value; }); submit(v); });
     head.addEventListener("click", () => {
       if (!fields.length && opts.direct) { submit({}); return; }
-      openAct = openAct === key ? null : key; box.classList.toggle("open", openAct === key); f.hidden = openAct !== key;
+      openAct = openAct === key ? null : key;
+      if (box.parentElement) box.parentElement.querySelectorAll(".act.open").forEach((o) => { if (o !== box) { o.classList.remove("open"); const of = o.querySelector("form"); if (of) of.hidden = true; } });
+      box.classList.toggle("open", openAct === key); f.hidden = openAct !== key;
     });
     box.append(f);
     return box;
+  }
+
+  // a yes/no step on a crew visit: tap to tick, tap again to untick
+  function check(key, label, hint, on, tick, untick) {
+    const box = el("div", "act chk" + (on ? " on" : ""));
+    const b = el("button"); b.type = "button"; b.setAttribute("role", "checkbox"); b.setAttribute("aria-checked", String(on)); b.id = "c-" + key;
+    const mark = el("span", "box"); mark.append(svg("tick"));
+    const txt = el("span", "lbl"); txt.append(el("span", null, label)); if (hint) txt.append(el("small", null, hint));
+    b.append(mark, txt);
+    b.addEventListener("click", async () => {
+      if (b.disabled) return;
+      b.disabled = true; box.classList.toggle("on", !on); b.setAttribute("aria-checked", String(!on));
+      const ok = await (on ? untick() : tick());
+      if (!ok) { box.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); b.disabled = false; }
+    });
+    box.append(b);
+    return box;
+  }
+
+  // what the board said at the last calculation, corrected by edits made since
+  function lastSaid(taskId, yes, no) {
+    let v = null;
+    (RES.edits || []).forEach((e) => {
+      if (e.task_id !== taskId) return;
+      let pl = e.payload; if (typeof pl === "string") { try { pl = JSON.parse(pl); } catch (x) { pl = {}; } }
+      const a = (pl && pl.input && pl.input.action) || e.action;
+      if (yes.includes(a)) v = true; else if (no.includes(a)) v = false;
+    });
+    return v;
   }
 
   function subOptions(r) {
@@ -1116,18 +1167,27 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     if (r.type === "work") {
       a("sub", r.sub ? "Change the sub" : "Assign a sub", [["sub_id", "select", null, "Sub", subOptions(r)]],
         (v) => v.sub_id ? edit({ action: "assign_sub", task_id: id, sub_id: v.sub_id }) : toast("Pick a sub first.", true), { save: "Assign" });
-      a("asked", "I asked the sub", [], () => edit({ action: "mark_requested", task_id: id, start: r.start, end: r.end }), { direct: true });
+      const g = r.gates || {}, said = (yes, no, base) => { const v = lastSaid(id, yes, no); return v == null ? base : v; };
+      const booked = !!(g.booking && g.booking.state === "green");
+      const asked = said(["mark_requested", "mark_booked"], ["unmark_requested"],
+        booked || !!(g.booking && g.booking.reasons.some((x) => x.startsWith("requested"))));
+      if (can("mark_requested") && !booked) out.push(check(id + "-asked", "Asked the sub for these dates",
+        asked ? "Waiting for their yes. When they confirm, fill in Booked." : "Tick once you've asked, so nobody asks twice.", asked,
+        () => r.sub ? edit({ action: "mark_requested", task_id: id, start: r.start, end: r.end }) : (toast("Assign a sub first.", true), false),
+        () => edit({ action: "unmark_requested", task_id: id })));
       a("booked", "Booked", [["start", "date", r.confirmed || r.start, "Start"], ["end", "date", r.end, "End"]],
         (v) => edit({ action: "mark_booked", task_id: id, start: v.start, end: v.end }), { save: "Save booking" });
-      const sc = (r.gates || {}).scope;
-      if (!sc || sc.state !== "green") {
-        a("scope-sent", "Scope sent to the sub", [["note", "text", null, "Anything beyond the checklist (optional)"]],
-          (v) => edit({ action: "scope_sent", task_id: id, note: v.note || null }), { save: "Mark sent" });
-        a("scope-ok", "Sub accepted the scope", [], () => edit({ action: "scope_accepted", task_id: id }), { direct: true });
-      }
+      const sc = g.scope, accepted = said(["scope_accepted"], ["scope_unaccept", "scope_sent"], !!(sc && sc.state === "green"));
+      if (!accepted) a("scope-sent", "Scope sent to the sub", [["note", "text", null, "Anything beyond the checklist (optional)"]],
+        (v) => edit({ action: "scope_sent", task_id: id, note: v.note || null }), { save: "Mark sent" });
+      if (can("scope_accepted")) out.push(check(id + "-scope-ok", "Sub accepted the scope", accepted ? null : "They've agreed to the checklist for this visit.", accepted,
+        () => r.sub ? edit({ action: "scope_accepted", task_id: id }) : (toast("Assign a sub first.", true), false),
+        () => edit({ action: "scope_unaccept", task_id: id })));
       a("price", "Price", [["amount", "number", null, "Accepted price ($)"], ["terms", "text", null, "Payment terms (optional)"]],
         (v) => edit({ action: "set_price", task_id: id, amount: v.amount, terms: v.terms }), { save: "Save price" });
-      a("release", "Release the site", [], () => edit({ action: "release_site", task_id: id }), { direct: true });
+      const released = said(["release_site"], ["unrelease_site"], !!(g.site_ready && !g.site_ready.reasons.some((x) => /not released/.test(x))));
+      if (can("release_site")) out.push(check(id + "-release", "Site released for this crew", released ? null : "PM: the house is ready for them.", released,
+        () => edit({ action: "release_site", task_id: id }), () => edit({ action: "unrelease_site", task_id: id })));
       a("started", "Started", [["date", "date", today, "Started on"]], (v) => edit({ action: "mark_started", task_id: id, date: v.date }), { save: "Mark started" });
     } else if (r.type === "material_order") {
       a("ordered", "Ordered", [["date", "date", today, "Ordered on"]], (v) => edit({ action: "mark_ordered", task_id: id, date: v.date }), { save: "Mark ordered" });
