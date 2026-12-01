@@ -137,6 +137,28 @@ const ACTIONS = {
     await c.query(`update coord.subcontractors set trades_owner = 'board', updated_at = now() where id = $1`, [b.sub_id]);
     return { sub: b.sub_id, summary: `Saved ${s.rows[0].legal_name}: ${keys.length} kind${keys.length === 1 ? '' : 's'} of work` };
   },
+  // A failed inspection: a correction visit goes in ahead of it, and the
+  // inspection waits for that before it can be called again.
+  async mark_failed(c, b) {
+    const t = await task(c, b.task_id);
+    need(t.task_type === 'external_gate', 'Only inspections pass or fail');
+    need(DATE.test(b.date || ''), 'Pick the date');
+    const days = Math.max(1, Math.min(30, parseInt(b.days, 10) || 1));
+    const info = (await c.query(`select sequence_no, phase, (select count(*) from coord.tasks x where x.job_id = $2 and x.name like $3)::int as n
+                                 from coord.tasks where id = $1`, [t.id, t.job_id, 'Fix: ' + t.name + '%'])).rows[0];
+    const name = 'Fix: ' + t.name + (info.n ? ` (${info.n + 1})` : '');
+    const note = String(b.note || '').trim().slice(0, 500);
+    const fix = (await c.query(`insert into coord.tasks (job_id, task_type, name, phase, sequence_no, duration_days, booking_policy, import_note)
+                                values ($1, 'work', $2, $3, $4, $5, 'assigned_when_needed', $6) returning id`,
+                               [t.job_id, name, info.phase, Number(info.sequence_no || 0) - 0.1, days,
+                                `Inspection failed ${b.date}${note ? ': ' + note : ''}`])).rows[0];
+    await c.query(`insert into coord.task_dependencies (job_id, predecessor_task_id, successor_task_id, type, origin, reason)
+                   values ($1, $2, $3, 'FS', 'pm', 'Re-inspection waits for the corrections')`, [t.job_id, fix.id, t.id]);
+    await c.query(`update coord.tasks set progress_state = 'not_started', actual_start = null, actual_end = null where id = $1`, [t.id]);
+    await mark(c, t.id, ['progress_state', 'actual_start', 'actual_end']);
+    await c.query(`update coord.external_items set state = 'failed', result_at = now() where task_id = $1`, [t.id]);
+    return { task: t, summary: `Failed: "${name}" added, ${days} day${days > 1 ? 's' : ''}, before the re-inspection` };
+  },
   // ---- timeline -------------------------------------------------------
   // Dragging a bar. A booked task moves its booking; anything else gets a
   // "not before" date. Soft successors the page kept in place come as `pins`.

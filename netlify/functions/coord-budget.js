@@ -10,6 +10,7 @@
 // edits (coordinator/budget.py); nothing here or there writes to the sheet.
 import { db, tx, json, who, may } from './lib/coord-db.js';
 
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
 function need(c, m, status = 400) { if (!c) { const e = new Error(m); e.status = status; throw e; } }
 
 async function view(jobId) {
@@ -29,7 +30,9 @@ async function view(jobId) {
   const changes = await q(`select id, budget_line_id, number, description, client_amount::float as client_amount,
                              budget_change::float as budget_change, status, created_by, approved_by, approved_at
                            from coord.change_orders where job_id = $1 and status <> 'void' order by number`, [jobId]);
-  return { job, lines, prices, tasks, changes };
+  const invoices = await q(`select id, budget_line_id, vendor, number, amount::float as amount, invoice_date::text, status, paid_on::text, note
+                            from coord.invoices where job_id = $1 and status <> 'void' order by invoice_date nulls last, created_at`, [jobId]);
+  return { job, lines, prices, tasks, changes, invoices };
 }
 
 export const handler = async (event) => {
@@ -87,6 +90,21 @@ export const handler = async (event) => {
         if (b.action === 'co_approve') await c.query(`update coord.change_orders set status = 'approved', approved_by = $2, approved_at = now() where id = $1`, [co.id, me.name]);
         else await c.query(`update coord.change_orders set status = 'void' where id = $1`, [co.id]);
         jobId = co.job_id; r = { summary: `Change order ${co.number} ${b.action === 'co_approve' ? 'approved' : 'voided'}` };
+      } else if (b.action === 'inv_add') {
+        // a bill from a sub or supplier against a Budget tab line
+        const ln = b.line_id ? (await c.query('select id from coord.budget_lines where id = $1 and job_id = $2', [b.line_id, b.job_id])).rows[0] : null;
+        need(ln, 'Pick the budget line it bills against');
+        const amt = Number(b.amount); need(Number.isFinite(amt) && amt !== 0, 'Enter the amount');
+        await c.query(`insert into coord.invoices (job_id, budget_line_id, vendor, number, amount, invoice_date, created_by) values ($1,$2,$3,$4,$5,$6,$7)`,
+                      [b.job_id, ln.id, String(b.vendor || '').trim().slice(0, 120) || null, String(b.number || '').trim().slice(0, 40) || null, amt,
+                       DAY.test(b.invoice_date || '') ? b.invoice_date : null, me.name]);
+        jobId = b.job_id; r = { summary: `Invoice for $${amt.toLocaleString('en-US')} recorded` };
+      } else if (b.action === 'inv_status') {
+        need(['approved', 'paid', 'void'].includes(b.status), 'Pick a status');
+        const paid = b.status === 'paid' ? (DAY.test(b.paid_on || '') ? b.paid_on : new Date().toISOString().slice(0, 10)) : null;
+        const x = await c.query(`update coord.invoices set status = $2, paid_on = coalesce($3, paid_on), updated_at = now() where id = $1 returning job_id`, [b.id, b.status, paid]);
+        need(x.rowCount, 'No such invoice'); jobId = x.rows[0].job_id;
+        r = { summary: { approved: 'Invoice approved', paid: 'Marked paid', void: 'Invoice removed' }[b.status] };
       } else need(false, `Unknown action ${b.action}`);
       await c.query(`insert into coord.action_log (actor, action, job_id, task_id, person_id, payload) values ($1, $2, $3, $4, $5, $6)`,
                     [me.role === 'owner' ? 'cole' : 'pm', 'budget_' + b.action, jobId, taskId, me.id,
