@@ -244,6 +244,14 @@ body.desk.panel-open .d-groups { grid-template-columns: 1fr }
 .d-table th { position: sticky; top: 0; background: var(--sunk); font: 600 11px var(--f-body); text-transform: uppercase; letter-spacing: .07em; color: var(--muted); text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap }
 .d-table th.gc, .d-table td.gc { text-align: center; width: 54px; padding-left: 4px; padding-right: 4px }
 .d-table td.date { white-space: nowrap }
+.d-table td.date small, .date.act small { display: block; font: 500 11px var(--f-body); color: var(--muted) }
+.card .date.act { text-align: right; border: 0; background: none; padding: 0; line-height: 1.2 }
+.card .date.act small { display: block }
+body.desk .nav { overflow: hidden }
+tr.today-line td { background: var(--ink); color: var(--bg); font-weight: 600; font-size: 13px; padding: 6px 12px; position: sticky; top: 33px; z-index: 1 }
+.today-card { background: var(--ink); color: var(--bg); font-weight: 600; font-size: 13.5px; padding: 8px 12px; border-radius: 10px }
+tr.d-tr.behind td:first-child { box-shadow: inset 4px 0 0 var(--bad) }
+.card.behind { box-shadow: inset 4px 0 0 var(--bad) }
 .d-table td { padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: middle }
 .d-table tr.d-tr { cursor: pointer }
 .d-table tr.d-tr:hover td { background: var(--sunk) }
@@ -293,7 +301,7 @@ body:not(.desk) { --nw: 148px }
 .seg.mode { max-width: 280px }
 body.desk .d-head .seg.mode { width: 540px; flex: none }
 .search-big { width: 100%; min-height: 50px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); font-size: 17px }
-.d-search { margin-left: auto; min-height: 34px; width: 200px; border-radius: 17px; border: 0; padding: 4px 12px; background: rgba(255,255,255,.12); color: var(--bar-ink); font-size: 14px }
+.d-search { margin-left: auto; min-height: 34px; width: 150px; flex: none; border-radius: 17px; border: 0; padding: 4px 12px; background: rgba(255,255,255,.12); color: var(--bar-ink); font-size: 14px }
 .d-search::placeholder { color: var(--bar-ink); opacity: .6 }
 .d-recalc { min-height: 34px; border-radius: 17px; border: 1px solid rgba(255,255,255,.25); background: none; color: var(--bar-ink); padding: 4px 12px; font-size: 13px; white-space: nowrap }
 .demo-bar { background: #fff3d6; color: #5c4400; border: 1px solid #e8c875; border-radius: 10px; padding: 10px 14px; font-size: 14px; display: grid; gap: 8px }
@@ -582,6 +590,25 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
   const isOwner = () => !!(RES && RES.me && RES.me.role === "owner");
   const tradeName = (k) => ((RES.trades || []).find((t) => t.key === k) || {}).name || k;
 
+
+  // The date by which someone has to act, which is what the board is sorted by
+  // (Cole, Dec 1): a choice due in March shouldn't sit above work that's late today.
+  function actBy(r) {
+    const g = r.gates || {};
+    if (r.in_progress) return { date: r.end || r.start, what: "finish by" };
+    if (r.type === "work") {
+      if (g.booking && g.booking.state !== "green" && r.request_by) return { date: r.request_by, what: "ask the sub by" };
+      return { date: r.start, what: "starts" };
+    }
+    if (r.type === "material_order") return { date: r.latest_order || r.start, what: "order by" };
+    if (r.type === "decision") return { date: r.decision_latest || r.start, what: "decide by" };
+    if (r.type === "external_gate") return { date: r.ready_since || r.start, what: r.ready_since ? "call since" : "inspection" };
+    return { date: r.start, what: "due" };
+  }
+  const actSort = (rows) => rows.slice().sort((a, b) => String(actBy(a).date).localeCompare(String(actBy(b).date)) || String(a.start).localeCompare(String(b.start)));
+  // above the line is due by today: anything there that isn't on track is behind
+  const behind = (r) => String(actBy(r).date) <= todayISO() && statusOf(r).cls !== "s-ok";
+
   function statusOf(r) {
     const g = r.gates || {}; const red = Object.keys(g).filter((k) => g[k].state === "red");
     if (r.in_progress) return { text: "In progress", cls: "s-ok" };
@@ -592,7 +619,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     }
     if (r.type === "external_gate") return r.ready_since ? { text: "Call now", cls: "s-warn" } : { text: "Waiting", cls: "s-plain" };
     if (r.type === "material_order") return { text: r.latest_order ? "Order by " + fmt(r.latest_order) : "Not ordered", cls: "s-warn" };
-    if (r.type === "decision") return { text: r.decision_latest ? "Due " + fmt(r.decision_latest) : "Open", cls: "s-warn" };
+    if (r.type === "decision") return { text: r.decision_latest ? "Decide by " + fmt(r.decision_latest) : "Open", cls: "s-warn" };
     return red.length ? { text: "Waiting", cls: "s-plain" } : { text: "Ready", cls: "s-ok" };
   }
 
@@ -754,7 +781,10 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
       : filter === "orders" ? (r.type === "material_order" || r.type === "decision") : filter === "calls" ? r.type.startsWith("external") : true);
     const list = el("div", "cards");
     const edited = editedTasks();
-    rows.forEach((r) => list.append(card(r, edited.has(r.id))));
+    const sorted = actSort(rows), late = sorted.filter(behind).length; let lined = false;
+    const line = () => { list.append(el("div", "today-card", "Today, " + fmt(todayISO()) + ". Above this line should be done or green" + (late ? ": " + late + " behind." : ", and it is."))); lined = true; };
+    sorted.forEach((r) => { if (!lined && String(actBy(r).date) > todayISO()) line(); list.append(card(r, edited.has(r.id))); });
+    if (rows.length && !lined) line();
     if (!rows.length) list.append(el("div", "empty", "Nothing matches this filter."));
     if (wide()) {
       if (!selected || !rows.some((r) => r.id === selected)) selected = rows[0] && rows[0].id;
@@ -807,7 +837,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
   }
 
   function card(r, isEdited) {
-    const b = el("button", "card"); b.type = "button";
+    const b = el("button", "card" + (behind(r) ? " behind" : "")); b.type = "button";
     if (wide() && selected === r.id) b.setAttribute("aria-current", "true");
     const row1 = el("div", "row1"); const left = el("div");
     left.append(el("div", "t", r.name), el("div", "m", [TYPES[r.type] ? TYPES[r.type][0] : r.type, r.sub || (r.type === "work" ? "No sub" : null)].filter(Boolean).join(" · ")));
@@ -819,7 +849,8 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
       const g = el("span", "g"); const d = el("span", "dot " + gg.state);
       g.append(d, document.createTextNode(label)); g.title = name + ": " + (gg.state === "green" ? "green" : gg.reasons.join("; ") || gg.state); gates.append(g);
     });
-    row2.append(gates.childNodes.length ? gates : el("span", "note", r.in_progress ? "Under way" : ""), el("span", "date", fmt(r.start)));
+    const ab = actBy(r), dt = el("span", "date act"); dt.append(el("small", null, ab.what + " "), document.createTextNode(fmt(ab.date)));
+    row2.append(gates.childNodes.length ? gates : el("span", "note", r.in_progress ? "Under way" : ""), dt);
     b.append(row1, row2);
     if (isEdited) b.append(el("span", "edited", "Edited · updating"));
     b.addEventListener("click", () => openTask(r.id));
@@ -2094,7 +2125,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     const sq = el("input"); sq.type = "search"; sq.className = "d-search"; sq.placeholder = "Search"; sq.setAttribute("aria-label", "Search tasks and subs");
     sq.addEventListener("focus", () => { if (route().view !== "search") go("search"); });
     if (view !== "search") top.append(sq);
-    if (can("release_site")) { const rb = el("button", "d-recalc", "Recalculate"); rb.type = "button"; rb.title = "Run the coordinator now instead of at the next half-hour check"; rb.addEventListener("click", recalcNow); top.append(rb); }
+
     const a = el("div", "asof", "Calculated " + new Date(RES.calculated_at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }));
     top.append(a);
   }
@@ -2175,18 +2206,24 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     fl.append(el("span", "count", rows.length + " tasks"));
     wrap.append(fl);
     const box = el("div", "d-table"); const table = el("table"); const tr = el("tr");
-    ["Task", "Start", "Finish", "Sub"].forEach((x) => tr.append(el("th", null, x)));
+    ["Task", "Act by", "On site", "Sub"].forEach((x) => tr.append(el("th", null, x)));
     GATES.forEach(([k, label, name, def]) => { const th = el("th", "gc", label); th.title = name + ": " + def; tr.append(th); });
     tr.append(el("th", null, "Status"));
     const thead = el("thead"); thead.append(tr); table.append(thead);
     const tb = el("tbody"); const edited = editedTasks();
-    rows.forEach((r) => {
-      const row = el("tr", "d-tr"); row.tabIndex = 0; row.dataset.id = r.id;
+    const sorted = actSort(rows), late = sorted.filter(behind).length;
+    let lined = false;
+    const line = () => { const lr = el("tr", "today-line"); const td = el("td"); td.colSpan = 11;
+      td.textContent = "Today, " + fmt(todayISO()) + ". Everything above this line should be done or green" + (late ? ": " + late + " behind." : ", and it is."); lr.append(td); tb.append(lr); lined = true; };
+    sorted.forEach((r) => {
+      if (!lined && String(actBy(r).date) > todayISO()) line();
+      const row = el("tr", "d-tr" + (behind(r) ? " behind" : "")); row.tabIndex = 0; row.dataset.id = r.id;
       if (panelId === r.id) row.setAttribute("aria-current", "true");
       const tdT = el("td", "task", r.name); tdT.append(el("small", null, [TYPES[r.type] ? TYPES[r.type][0] : r.type, r.trade].filter(Boolean).join(" · ")));
       if (edited.has(r.id)) tdT.append(el("span", "edited", "Edited · updating"));
       const subTd = el("td", "sub" + (!r.sub && r.type === "work" ? " none" : ""), r.sub || (r.type === "work" ? "None yet" : ""));
-      row.append(tdT, el("td", "date", fmt(r.start)), el("td", "date", r.end && r.end !== r.start ? fmt(r.end) : ""), subTd);
+      const ab = actBy(r), tdA = el("td", "date", fmt(ab.date)); tdA.append(el("small", null, ab.what));
+      row.append(tdT, tdA, el("td", "date", fmt(r.start) + (r.end && r.end !== r.start ? " – " + fmt(r.end) : "")), subTd);
       GATES.forEach(([k, label, name]) => {
         const td = el("td", "gc"); const g = (r.gates || {})[k];
         const d = el("span", "dot " + (g ? g.state : "not_applicable"));
@@ -2198,6 +2235,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
       row.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openTask(r.id); } });
       tb.append(row);
     });
+    if (rows.length && !lined) line();
     if (!rows.length) { const er = el("tr"); const td = el("td", null, "Nothing matches this filter."); td.colSpan = 11; er.append(td); tb.append(er); }
     table.append(tb); box.append(table); wrap.append(box);
     const key = el("div", "d-key");
