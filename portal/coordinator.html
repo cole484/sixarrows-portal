@@ -291,7 +291,11 @@ body:not(.desk) .sheet form .btn.primary { bottom: calc(var(--tabh) + var(--safe
 :root { --nw: 300px }
 body:not(.desk) { --nw: 148px }
 .seg.mode { max-width: 280px }
-body.desk .d-head .seg.mode { width: 400px; flex: none }
+body.desk .d-head .seg.mode { width: 460px; flex: none }
+.seg.mode { max-width: none }
+.log-form label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); font-weight: 500 }
+.log-form input[type="text"], .log-form input[type="date"], .log-form textarea { width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); font-size: 16px }
+.log-text { margin: 0; white-space: pre-wrap } .log-prob { color: var(--bad) }
 .seg.mode button { white-space: nowrap }
 /* since, weather, look-ahead */
 .since-row { padding: 6px 14px; font-size: 14px; border-top: 1px solid var(--line) }
@@ -524,6 +528,8 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     if (h === "budget") return { view: "budget" };
     if (h.startsWith("lookahead-")) return { view: "lookahead", job: h.slice(10) };
     if (h === "lookahead") return { view: "lookahead" };
+    if (h.startsWith("log-")) return { view: "log", job: h.slice(4) };
+    if (h === "log") return { view: "log" };
     if (h === "timeline") return { view: "timeline" };
     if (h === "subs") return { view: "subs" };
     if (h === "people") return { view: "people" };
@@ -609,7 +615,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
       .forEach(([k, label, n]) => {
         const a = el("a"); a.href = "#" + k; a.append(svg(k), el("span", null, label));
         if (n) a.append(el("span", "badge", String(n)));
-        if (view === k || (["task", "timeline", "budget", "lookahead"].includes(view) && k === "board") || (["subs", "sub", "people"].includes(view) && k === "more")) a.setAttribute("aria-current", "page");
+        if (view === k || (["task", "timeline", "budget", "lookahead", "log"].includes(view) && k === "board") || (["subs", "sub", "people"].includes(view) && k === "more")) a.setAttribute("aria-current", "page");
         tabs.append(a);
       });
   }
@@ -633,6 +639,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     else if (r.view === "timeline") renderTimelinePage(wrap);
     else if (r.view === "budget") renderBudget(wrap);
     else if (r.view === "lookahead") renderLookahead(wrap);
+    else if (r.view === "log") renderLog(wrap);
     else if (r.view === "people") renderPeople(wrap);
     else renderToday(wrap);
     if (r.view !== "timeline") window.scrollTo(0, 0);
@@ -743,7 +750,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
   // Board (the next 8 weeks, gate by gate) or Timeline (the whole job on a calendar)
   function modeSwitch(mode) {
     const seg = el("div", "seg mode");
-    [["board", "Board"], ["timeline", "Timeline"], ["lookahead", "2 weeks"], ["budget", "Budget"]].forEach(([k, t]) => {
+    [["board", "Board"], ["timeline", "Timeline"], ["lookahead", "2 weeks"], ["budget", "Budget"], ["log", "Log"]].forEach(([k, t]) => {
       const b = el("button", null, t); b.type = "button"; b.setAttribute("aria-pressed", String(mode === k));
       b.addEventListener("click", () => go(desk() ? (k === "board" ? "job-" : k + "-") + jobKey : k));
       seg.append(b);
@@ -1607,12 +1614,83 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     }
   }
 
+
+  // ============================================================= daily log
+  // The PM's record of each day on site: who was there, the weather, what
+  // happened and any problems. Crews are pre-ticked from today's schedule.
+  async function logCall(method, query, body) {
+    const r = await fetch(API + "coord-log" + (query || ""), { method, cache: "no-store",
+      headers: { Authorization: "Bearer " + encodeURIComponent(passcode), "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+    const out = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(out.error || "That didn't save.");
+    return out;
+  }
+  function renderLog(wrap) {
+    const j = curJob(), T = j.timeline, today = todayISO();
+    setTop("Daily log", { asof: false });
+    if (!desk()) {
+      const seg = el("div", "seg");
+      jobs().forEach((x) => { const b = el("button", null, short(x.job)); b.type = "button"; b.setAttribute("aria-pressed", String(slug(x.job) === jobKey));
+        b.addEventListener("click", () => { jobKey = slug(x.job); render(); }); seg.append(b); });
+      wrap.append(seg, modeSwitch("log"));
+    } else {
+      const head = el("div", "d-head"); const h = el("div");
+      h.append(el("h2", null, j.job + ": daily log"), el("p", null, "Who was on site, the weather, what happened and any problems. One entry per person per day; saving again updates it."));
+      head.append(h, modeSwitch("log")); wrap.append(head);
+    }
+    const canWrite = can("release_site");
+    if (canWrite) {
+      const f = el("form", "act open log-form"); f.style.padding = "14px";
+      const lab = (t, inp) => { const l = el("label", null, t); l.append(inp); f.append(l); return inp; };
+      const dt = lab("Date", Object.assign(el("input"), { type: "date", id: "log-date", value: today }));
+      const wx = ((j.weather || {}).days || []).find((d) => d.date === today);
+      const we = lab("Weather", Object.assign(el("input"), { type: "text", id: "log-weather",
+        value: wx ? Math.round(wx.high) + "°/" + Math.round(wx.low) + "°, " + Math.round(wx.chance) + "% rain" + (wx.rain >= 0.05 ? ", " + wx.rain.toFixed(2) + " in" : "") : "" }));
+      f.append(el("div", "conn-h", "On site"));
+      const crews = el("div", "tgrid");
+      const names = new Set();
+      if (T && window.CoordPlan) {
+        const P = CoordPlan.plan(T, CoordPlan.overridesFromEdits(RES.edits)), d = CoordPlan.dn(today);
+        T.tasks.filter((t) => t.active && t.type === "work" && !P.res[t.id].done && P.res[t.id].es <= d && P.res[t.id].ef >= d)
+          .forEach((t) => names.add(t.sub ? t.sub + " (" + (t.trade || "crew") + ")" : t.name));
+      }
+      [...names].forEach((n, i) => { const l = el("label", "tck"); const cb = el("input"); cb.type = "checkbox"; cb.value = n; cb.checked = true; cb.id = "crew-" + i; l.append(cb, document.createTextNode(n)); crews.append(l); });
+      f.append(crews);
+      const other = lab("Anyone else (comma between names)", Object.assign(el("input"), { type: "text", id: "log-other" }));
+      const notes = lab("What happened", Object.assign(el("textarea"), { id: "log-notes", rows: 4 }));
+      const probs = lab("Problems, delays, damage or safety", Object.assign(el("textarea"), { id: "log-problems", rows: 3 }));
+      const go = el("button", "btn primary block", "Save the log"); go.type = "submit"; f.append(go);
+      f.addEventListener("submit", async (e) => {
+        e.preventDefault(); go.disabled = true;
+        const on = [...crews.querySelectorAll("input:checked")].map((x) => x.value).concat(other.value.split(",").map((x) => x.trim()).filter(Boolean));
+        try { const out = await logCall("POST", "", { job_id: j.job_id, log_date: dt.value, weather: we.value, on_site: on, notes: notes.value, problems: probs.value });
+              toast(out.summary); render(); }
+        catch (x) { toast(x.message, true); go.disabled = false; }
+      });
+      wrap.append(f);
+    }
+    const list = el("section", "sec"); list.append(el("h2", null, "Recent entries")); const box = el("div", "stack"); list.append(box); wrap.append(list);
+    box.append(el("div", "empty", "Loading…"));
+    logCall("GET", "?job=" + encodeURIComponent(j.job_id)).then(({ entries }) => {
+      box.replaceChildren();
+      if (!entries.length) box.append(el("div", "empty", "No entries yet."));
+      entries.forEach((x) => {
+        const c = el("article", "msg log-entry");
+        c.append(el("div", "kind", new Date(x.log_date + "T12:00:00").toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" }) + " · " + x.author + (x.weather ? " · " + x.weather : "")));
+        if ((x.on_site || []).length) c.append(el("div", "m", "On site: " + x.on_site.join(", ")));
+        if (x.notes) c.append(el("p", "log-text", x.notes));
+        if (x.problems) c.append(el("p", "log-text log-prob", "Problems: " + x.problems));
+        box.append(c);
+      });
+    }).catch((x) => box.replaceChildren(el("div", "empty", x.message)));
+  }
+
   // ================================================================ desktop
   function renderDesk() {
     const r = route();
     if (r.view === "sub") { panelSub = r.id; panelId = null; history.replaceState(null, "", "#subs"); return renderDesk(); }
     if (r.view === "task") { panelId = r.id; panelSub = null; const [, tj] = findTask(r.id); if (tj) jobKey = slug(tj.job); history.replaceState(null, "", "#job-" + jobKey); return renderDesk(); }
-    if ((r.view === "job" || r.view === "timeline" || r.view === "budget" || r.view === "lookahead") && jobs().some((j) => slug(j.job) === r.job)) { jobKey = r.job; try { localStorage.setItem("sa-coord-job", jobKey); } catch (e) {} }
+    if (["job", "timeline", "budget", "lookahead", "log"].includes(r.view) && jobs().some((j) => slug(j.job) === r.job)) { jobKey = r.job; try { localStorage.setItem("sa-coord-job", jobKey); } catch (e) {} }
     const view = r.view === "board" ? "job" : r.view;
     deskTop(view);
     const m = $("#main"); m.replaceChildren();
@@ -1621,6 +1699,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     else if (view === "timeline") deskTimeline(wrap, curJob());
     else if (view === "budget") { renderBudget(wrap); deskTop(view); }
     else if (view === "lookahead") { renderLookahead(wrap); deskTop(view); }
+    else if (view === "log") { renderLog(wrap); deskTop(view); }
     else if (view === "messages") {
       renderMessages(wrap); deskTop(view);
       const grid = el("div", "d-msgs"); wrap.querySelectorAll(".msg").forEach((x) => grid.append(x));
@@ -1639,7 +1718,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     const nav = el("nav", "nav"); nav.setAttribute("aria-label", "Sections");
     const link = (hash, label, n, on) => { const a = el("a", null, label); a.href = "#" + hash; if (n) a.append(el("span", "n", String(n))); if (on) a.setAttribute("aria-current", "page"); nav.append(a); };
     link("today", "Today", todayCount(), view === "today");
-    jobs().forEach((j) => link("job-" + slug(j.job), short(j.job), 0, ["job", "timeline", "budget", "lookahead"].includes(view) && slug(j.job) === jobKey));
+    jobs().forEach((j) => link("job-" + slug(j.job), short(j.job), 0, ["job", "timeline", "budget", "lookahead", "log"].includes(view) && slug(j.job) === jobKey));
     link("messages", "Messages", pendingMessages().length, view === "messages");
     link("subs", "Subs", 0, view === "subs");
     if (isOwner()) link("people", "People", 0, view === "people");
