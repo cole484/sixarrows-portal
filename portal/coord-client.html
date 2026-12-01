@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>Your Home Schedule</title>
+<style>
+:root { --bg: #f1f0ea; --card: #fff; --ink: #2e2e2e; --muted: #676b61; --line: #d9d8ce; --sage: #757f69; --wash: #e6e9e0; --ok: #2e7a4c; --warn: #a76b12;
+        --f: -apple-system, system-ui, "Segoe UI", Inter, sans-serif; }
+@media (prefers-color-scheme: dark) { :root { --bg: #161715; --card: #21231f; --ink: #ecebe4; --muted: #a2a59a; --line: #363833; --sage: #9ba78b; --wash: #2c3228; --ok: #6cc28f; --warn: #e2a64a; color-scheme: dark } }
+* { box-sizing: border-box } body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 var(--f) }
+main { max-width: 760px; margin: 0 auto; padding: calc(env(safe-area-inset-top, 0px) + 22px) max(16px, env(safe-area-inset-right, 0px)) 48px max(16px, env(safe-area-inset-left, 0px)); display: grid; gap: 18px }
+.brand { font-weight: 700; letter-spacing: .08em; text-transform: uppercase; font-size: 13px; color: var(--sage); margin: 0 }
+h1 { font-size: 30px; line-height: 1.1; margin: 0 } h2 { font-size: 19px; margin: 0 0 8px } p { margin: 0 } .muted { color: var(--muted); font-size: 14px }
+.big { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px }
+.stat { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px } .stat b { font-size: 22px; display: block }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden }
+.ph { padding: 12px 14px; border-top: 1px solid var(--line); display: grid; gap: 6px } .ph:first-child { border-top: 0 }
+.ph .top { display: flex; justify-content: space-between; gap: 10px; font-weight: 600 } .ph .top span { font-weight: 500; font-size: 13px; color: var(--muted); white-space: nowrap }
+.bar { height: 8px; background: var(--wash); border-radius: 4px; overflow: hidden } .bar i { display: block; height: 100%; background: var(--sage) }
+.ph.done .bar i { background: var(--ok) }
+.li { padding: 10px 14px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; gap: 12px } .li:first-child { border-top: 0 }
+.li span:last-child { color: var(--muted); white-space: nowrap; font-size: 14px } .li.done span:first-child { color: var(--muted); text-decoration: line-through }
+.due span:last-child { color: var(--warn); font-weight: 600 }
+</style>
+</head>
+<body>
+<main id="m"><p class="muted">Loading your schedule...</p></main>
+<script>
+(function () {
+  "use strict";
+  const t = new URLSearchParams(location.search).get("t") || "", m = document.getElementById("m");
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const day = (iso, y) => iso ? new Date(iso.slice(0, 10) + "T12:00:00").toLocaleDateString([], { month: "short", day: "numeric", year: y ? "numeric" : undefined }) : "";
+  fetch("/.netlify/functions/coord-client?t=" + encodeURIComponent(t)).then(async (r) => { const b = await r.json().catch(() => ({})); if (!r.ok) throw new Error(b.error || "Something went wrong."); return b; })
+    .then(show).catch((e) => m.replaceChildren(el("p", "brand", "Six Arrows Construction"), el("p", null, e.message)));
+  function show(d) {
+    m.replaceChildren(el("p", "brand", "Six Arrows Construction"), el("h1", null, "Your " + d.job + " schedule"),
+      el("p", "muted", "Updated " + new Date(d.updated).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) + ". Dates ahead are forecasts and can move with weather, inspections and selections."));
+    const done = d.phases.reduce((s, p) => s + p.done, 0), total = d.phases.reduce((s, p) => s + p.total, 0);
+    const big = el("div", "big");
+    [["Expected completion", day(d.finish, true)], ["Progress", Math.round(100 * done / Math.max(total, 1)) + "% of the work"], ["Underway now", d.now.length ? d.now.length + " item" + (d.now.length > 1 ? "s" : "") : "Between stages"]]
+      .forEach(([a, b]) => { const s = el("div", "stat"); s.append(el("span", "muted", a), el("b", null, b)); big.append(s); });
+    m.append(big);
+    if (d.decisions.length) { const s = el("section"); s.append(el("h2", null, "Decisions we need from you")); const c = el("div", "card");
+      d.decisions.forEach((x) => { const r = el("div", "li due"); r.append(el("span", null, x.name), el("span", null, "by " + day(x.by))); c.append(r); }); s.append(c); m.append(s); }
+    const ps = el("section"); ps.append(el("h2", null, "Stages")); const pc = el("div", "card");
+    d.phases.forEach((p) => { const r = el("div", "ph" + (p.state === "done" ? " done" : "")); const top = el("div", "top");
+      top.append(el("span", null, p.name), el("span", null, p.state === "done" ? "Done" : day(p.start) + " to " + day(p.end)));
+      const bar = el("div", "bar"); const i = el("i"); i.style.width = Math.round(100 * p.done / Math.max(p.total, 1)) + "%"; bar.append(i);
+      r.append(top, bar); pc.append(r); });
+    ps.append(pc); m.append(ps);
+    if (d.now.length || d.next.length) { const s = el("section"); s.append(el("h2", null, "Now and next")); const c = el("div", "card");
+      d.now.forEach((x) => { const r = el("div", "li"); r.append(el("span", null, x), el("span", null, "underway")); c.append(r); });
+      d.next.forEach((x) => { const r = el("div", "li"); r.append(el("span", null, x.name), el("span", null, day(x.start))); c.append(r); });
+      s.append(c); m.append(s); }
+    if (d.milestones.length) { const s = el("section"); s.append(el("h2", null, "Milestones")); const c = el("div", "card");
+      d.milestones.forEach((x) => { const r = el("div", "li" + (x.done ? " done" : "")); r.append(el("span", null, x.name), el("span", null, x.done ? "done" : day(x.date))); c.append(r); });
+      s.append(c); m.append(s); }
+  }
+})();
+</script>
+</body>
+</html>

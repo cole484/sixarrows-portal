@@ -296,6 +296,10 @@ body.desk .d-head .seg.mode { width: 460px; flex: none }
 .log-form label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); font-weight: 500 }
 .log-form input[type="text"], .log-form input[type="date"], .log-form textarea { width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); font-size: 16px }
 .log-text { margin: 0; white-space: pre-wrap } .log-prob { color: var(--bad) }
+.log-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 6px }
+.log-photos img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 8px; background: var(--sunk); display: block }
+.photo-btn { display: inline-flex; align-items: center; justify-content: center; cursor: pointer; justify-self: start; min-height: 40px }
+.scorecard { font-size: 12.5px; color: var(--muted) } .scorecard b { color: var(--ink) }
 .seg.mode button { white-space: nowrap }
 /* since, weather, look-ahead */
 .since-row { padding: 6px 14px; font-size: 14px; border-top: 1px solid var(--line) }
@@ -323,6 +327,8 @@ body.desk .d-head .seg.mode { width: 460px; flex: none }
 .bl-body { padding: 0 0 10px; border-top: 1px dashed var(--line) }
 .bl-body > .note { padding: 8px 14px 0; margin: 0 }
 .item.quote { flex-wrap: wrap; align-items: flex-start }
+.co-form { flex-wrap: wrap; gap: 8px } .co-form input, .co-form select { min-height: 40px; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; background: var(--bg); flex: 1 1 150px; min-width: 0 }
+.co-form #co-desc { flex: 2 1 240px }
 .item .m.sep { color: var(--warn) }
 .quote-ctl { flex-wrap: wrap }
 .quote-ctl select, .item > select { min-height: 40px; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; background: var(--bg); max-width: 280px }
@@ -852,6 +858,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     // actions
     const acts = actionsFor(r);
     if (acts.length) { const sec = el("section", "sec"); sec.append(el("h2", null, "Update")); const a = el("div", "acts"); acts.forEach((x) => a.append(x)); sec.append(a); s.append(sec); }
+    const wo = workOrderSection(r, j); if (wo) s.append(wo);
     const conn = connections(r, j); if (conn) s.append(conn);
 
     if ((r.checklist || []).length) {
@@ -1124,6 +1131,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
 
     const lib = RES.snapshot.library || {};
     wrap.append(el("p", "note", "Run of " + fmtY(RES.snapshot.generated) + " · library " + (lib.id || "") + " · " + (lib.task_count || "") + " tasks"));
+    clientLinksSection(wrap);
     const me = RES.me || {};
     const acct = el("section", "sec"); acct.append(el("h2", null, "You"));
     acct.append(el("p", "note", "Signed in as " + (me.name || "?") + " (" + ({ owner: "owner", pm: "PM", viewer: "view only" }[me.role] || me.role) + ")" +
@@ -1185,7 +1193,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     let holder;
     if (desk()) {
       const box = el("div", "d-table"); const table = el("table"); const tr = el("tr");
-      ["Sub", "Kinds of work", "Notion says", "Contact", "Status"].forEach((x) => tr.append(el("th", null, x)));
+      ["Sub", "Kinds of work", "Track record", "Notion says", "Contact", "Status"].forEach((x) => tr.append(el("th", null, x)));
       const thead = el("thead"); thead.append(tr); table.append(thead); holder = el("tbody"); table.append(holder); box.append(table); wrap.append(box);
       subs.forEach((s) => {
         const row = el("tr", "d-tr"); row.dataset.id = s.id; row.tabIndex = 0;
@@ -1193,7 +1201,8 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
         const tdN = el("td", "task", s.legal_name); if (s.trades_owner === "board") tdN.append(el("small", null, "Set here"));
         const tdT = el("td", "tr-cell"); tdT.append(tk.length ? chips(tk) : el("span", "sub none", "Nothing ticked"));
         const tdNo = el("td"); tdNo.append((s.notion_trades || []).length ? chips(s.notion_trades, "muted") : el("span", "sub", ""));
-        row.append(tdN, tdT, tdNo, el("td", "sub", [s.phone, s.email].filter(Boolean).join(" · ")), el("td", "sub", s.status === "do_not_use" ? "Do not use" : s.status === "inactive" ? "Inactive" : "Active"));
+        const tdC = el("td", "scorecard"); tdC.append(scoreText(s.id));
+        row.append(tdN, tdT, tdC, tdNo, el("td", "sub", [s.phone, s.email].filter(Boolean).join(" · ")), el("td", "sub", s.status === "do_not_use" ? "Do not use" : s.status === "inactive" ? "Inactive" : "Active"));
         row.addEventListener("click", () => openSub(s.id));
         row.addEventListener("keydown", (e) => { if (e.key === "Enter") openSub(s.id); });
         holder.append(row); rows.push([row, s]);
@@ -1219,6 +1228,17 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     q.addEventListener("input", apply); sel.addEventListener("change", apply); apply();
   }
 
+  // who shows up when they said: from bookings and actual starts, every job
+  function scoreText(id) {
+    const s = ((RES.snapshot.subs || []).find((x) => String(x.id) === String(id)) || {}).card;
+    const f = document.createDocumentFragment();
+    if (!s || !s.started && !s.upcoming) { f.append("No visits yet"); return f; }
+    const b = el("b", null, s.on_time_pct == null ? s.started + " started" : s.on_time_pct + "% on time");
+    f.append(b, document.createTextNode([s.on_time_pct == null ? null : " of " + s.measured + " booked", s.avg_late_days ? "avg " + s.avg_late_days + " days late" : null,
+      s.done ? s.done + " done" : null, s.upcoming ? s.upcoming + " booked ahead" : null].filter(Boolean).map((x, i) => (i ? " · " : " ") + x).join("")));
+    return f;
+  }
+
   function renderSubPage(wrap, id) {
     const s = liveSubs().find((x) => x.id === id);
     setTop("Sub", { back: true, backLabel: "Subs" });
@@ -1230,6 +1250,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     const box = el("div", "sheet");
     const head = el("div", "head");
     head.append(el("div", "kind", "Sub"), el("div", "t", s.legal_name), el("div", "m", [s.phone, s.email].filter(Boolean).join(" · ") || "No contact on file"));
+    const sc = el("div", "m scorecard"); sc.append(scoreText(s.id)); head.append(sc);
     box.append(head);
     if (s.status === "do_not_use") box.append(el("div", "callout", "Marked Do Not Use in Notion. Never offered in “Pick a sub”."));
     const f = el("form", "sec"); f.append(el("h2", null, "Kinds of work"));
@@ -1396,6 +1417,12 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
       else if (p.status === "proposed") loose.push(p);
     });
     const byLine = {}; d.tasks.forEach((t) => { if (t.budget_line_id) (byLine[t.budget_line_id] = byLine[t.budget_line_id] || []).push(t); });
+    // approved change orders revise their line's budget; prices are checked against the revised figure
+    const cos = d.changes || [], coLine = {};
+    cos.forEach((c) => { if (c.budget_line_id) (coLine[c.budget_line_id] = coLine[c.budget_line_id] || []).push(c); });
+    d.lines.forEach((l) => { l.original = l.original ?? l.budget; l.budget = l.original + (coLine[l.id] || []).filter((c) => c.status === "approved").reduce((s, c) => s + c.budget_change, 0); });
+    const original = d.lines.reduce((s, l) => s + l.original, 0);
+    const coClient = cos.filter((c) => c.status === "approved").reduce((s, c) => s + c.client_amount, 0);
     const total = d.lines.reduce((s, l) => s + l.budget, 0);
     const committed = d.lines.reduce((s, l) => s + (accepted[l.id] ? accepted[l.id].amount : 0), 0);
     const pricedBudget = d.lines.reduce((s, l) => s + (accepted[l.id] ? l.budget : 0), 0);
@@ -1411,7 +1438,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
 
     const st = el("div", desk() ? "d-stats" : "summary");
     const stat = (label, v, sub, tone) => { const x = el("div", "stat" + (tone ? " " + tone : "")); x.append(el("label", null, label), el("b", null, v), el("span", null, sub)); st.append(x); };
-    stat("Budget", usd(total), d.lines.length + " lines on the Budget tab");
+    stat("Budget", usd(total), total !== original ? usd(original) + " on the sheet, " + (total > original ? "+" : "") + usd(total - original) + " in change orders" : d.lines.length + " lines on the Budget tab");
     stat("Priced", usd(committed), "against " + usd(pricedBudget) + " of budget", committed > pricedBudget * 1.05 ? "bad" : committed ? "ok" : null);
     stat("Crew lines to price", String(open.length), "lines paying for crew visits", open.length ? "bad" : "ok");
     stat("Over by more than 5%", String(over.length), over.length ? over.map((l) => l.description).join(", ").slice(0, 60) : "none", over.length ? "bad" : "ok");
@@ -1421,6 +1448,38 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
       const sec = el("section", "sec"); const h = el("h2", null, "Quotes to place"); h.append(el("small", null, loose.length + " from the client's Drive folder")); sec.append(h);
       const l = el("div", "list"); loose.forEach((p) => l.append(quoteRow(p, d, owner, true))); sec.append(l); box.append(sec);
     }
+
+    const cs = el("section", "sec"); const ch = el("h2", null, "Change orders");
+    ch.append(el("small", null, cos.length ? cos.filter((c) => c.status === "approved").length + " approved · " + usd(coClient) + " to the client" : "none yet")); cs.append(ch);
+    const cl = el("div", "list");
+    cos.forEach((c) => {
+      const it = el("div", "item"); const m = el("div", "main");
+      const line = d.lines.find((l) => l.id === c.budget_line_id);
+      m.append(el("div", "t", "CO " + c.number + ": " + c.description),
+               el("div", "m", [line ? line.description : "no budget line", "client " + usd(c.client_amount), "budget " + (c.budget_change >= 0 ? "+" : "") + usd(c.budget_change),
+                               c.status === "approved" ? "approved by " + (c.approved_by || "?") : "draft"].join(" · ")));
+      it.append(m);
+      if (owner) {
+        const ctl = el("div", "conn-ctl");
+        if (c.status === "draft") { const ok = el("button", "btn primary", "Approve"); ok.type = "button"; ok.addEventListener("click", () => budgetDo({ action: "co_approve", id: c.id })); ctl.append(ok); }
+        const v = el("button", "btn", "Void"); v.type = "button"; v.addEventListener("click", () => budgetDo({ action: "co_void", id: c.id })); ctl.append(v);
+        it.append(ctl);
+      }
+      cl.append(it);
+    });
+    if (owner) {
+      const f = el("form", "item co-form");
+      const desc = Object.assign(el("input"), { type: "text", id: "co-desc", placeholder: "What changed" });
+      const sel = el("select"); sel.id = "co-line"; const o0 = el("option", null, "Budget line…"); o0.value = ""; sel.append(o0);
+      d.lines.forEach((l) => { const o = el("option", null, l.description); o.value = l.id; sel.append(o); });
+      const ca = Object.assign(el("input"), { type: "number", id: "co-client", placeholder: "Client pays $", step: "0.01", inputMode: "decimal" });
+      const bc = Object.assign(el("input"), { type: "number", id: "co-budget", placeholder: "Budget change $", step: "0.01", inputMode: "decimal" });
+      const go = el("button", "btn primary", "Add change order"); go.type = "submit";
+      f.append(desc, sel, ca, bc, go);
+      f.addEventListener("submit", (e) => { e.preventDefault(); budgetDo({ action: "co_add", job_id: j.job_id, line_id: sel.value || null, description: desc.value, client_amount: ca.value || 0, budget_change: bc.value || 0 }); });
+      cl.append(f);
+    }
+    cs.append(cl); box.append(cs);
 
     let section = null, list = null;
     d.lines.forEach((ln) => {
@@ -1680,9 +1739,130 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
         if ((x.on_site || []).length) c.append(el("div", "m", "On site: " + x.on_site.join(", ")));
         if (x.notes) c.append(el("p", "log-text", x.notes));
         if (x.problems) c.append(el("p", "log-text log-prob", "Problems: " + x.problems));
+        if ((x.photos || []).length) {
+          const g = el("div", "log-photos");
+          x.photos.forEach((p) => { const a = el("a"); a.target = "_blank"; const im = el("img"); im.alt = p.caption || "Site photo"; im.loading = "lazy";
+            photoUrl(p.id).then((u) => { im.src = u; a.href = u; }).catch(() => { im.alt = "Photo didn't load"; }); a.append(im); g.append(a); });
+          c.append(g);
+        }
+        if (canWrite) {
+          const lab = el("label", "btn photo-btn", "Add photos"); const fi = el("input"); fi.type = "file"; fi.accept = "image/*"; fi.multiple = true; fi.hidden = true; fi.id = "photo-" + x.id;
+          lab.htmlFor = fi.id; lab.append(fi);
+          fi.addEventListener("change", async () => {
+            const files = [...fi.files].slice(0, 12); if (!files.length) return;
+            toast("Adding " + files.length + " photo" + (files.length > 1 ? "s" : "") + "…");
+            try { for (const f of files) { const p = await shrink(f); await logCall("POST", "", Object.assign({ action: "photo", log_id: x.id }, p)); } toast("Photos added"); render(); }
+            catch (e) { toast(e.message, true); }
+          });
+          c.append(lab);
+        }
         box.append(c);
       });
     }).catch((x) => box.replaceChildren(el("div", "empty", x.message)));
+  }
+
+
+  // ============================================================ work orders
+  // A private link for one crew visit. Cole or a PM makes it and sends it
+  // himself (copy the text); the sub's answer settles scope and booking.
+  async function staffCall(fn, method, query, body) {
+    const r = await fetch(API + fn + (query || ""), { method, cache: "no-store",
+      headers: { Authorization: "Bearer " + encodeURIComponent(passcode), "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+    const out = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(out.error || "That didn't work.");
+    return out;
+  }
+  const WO_STATE = { open: "Not opened yet", opened: "Opened, no answer yet", accepted: "Accepted", counter: "Proposed other dates", revoked: "Turned off" };
+  function copyText(text, label) {
+    const done = () => toast(label + " copied. Paste it into a text or email.");
+    if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, () => window.prompt("Copy this:", text));
+    else window.prompt("Copy this:", text);
+  }
+  function workOrderSection(r, j) {
+    if (r.type !== "work" || !can("scope_sent")) return null;
+    const sec = el("section", "sec"); sec.append(el("h2", null, "Work order"));
+    const box = el("div", "list"); sec.append(box);
+    if (!r.sub) { box.append(el("div", "item", "Assign a sub first. The work order goes to them.")); return sec; }
+    box.append(el("div", "item", "Loading…"));
+    staffCall("coord-wo", "GET", "?task=" + encodeURIComponent(r.id)).then(({ work_orders: wos }) => {
+      box.replaceChildren();
+      const cur = wos.find((w) => w.state !== "revoked");
+      if (cur) {
+        const link = location.origin + "/coord-wo.html?t=" + cur.token;
+        const it = el("div", "item"); const c = el("div", "main");
+        c.append(el("div", "t", WO_STATE[cur.state] || cur.state),
+                 el("div", "m", "Dates offered: " + fmt(cur.start_on) + (cur.end_on && cur.end_on !== cur.start_on ? " to " + fmt(cur.end_on) : "") +
+                   (cur.state === "counter" ? " · they proposed " + fmt(cur.answer_start) + (cur.answer_end !== cur.answer_start ? " to " + fmt(cur.answer_end) : "") : "") +
+                   (cur.answered_by ? " · " + cur.answered_by : "") + (cur.answer_note ? " · “" + cur.answer_note + "”" : "")));
+        it.append(c); box.append(it);
+        const first = (r.sub || "").split(" ")[0];
+        const msg = "Hi, this is Six Arrows Construction. Here is the work order for " + r.name + " on the " + short(j.job) + " job, " +
+          fmt(cur.start_on) + (cur.end_on && cur.end_on !== cur.start_on ? " to " + fmt(cur.end_on) : "") + ". Please look over the scope and accept or propose other dates: " + link;
+        const row = el("div", "row"); row.style.padding = "10px 14px";
+        const b1 = el("button", "btn primary", "Copy text message"); b1.type = "button"; b1.addEventListener("click", () => copyText(msg, "Message"));
+        const b2 = el("button", "btn", "Copy link"); b2.type = "button"; b2.addEventListener("click", () => copyText(link, "Link"));
+        const b3 = el("button", "btn", "Turn off"); b3.type = "button"; b3.addEventListener("click", async () => {
+          try { toast((await staffCall("coord-wo", "POST", "", { action: "revoke", id: cur.id })).summary); render(); if (desk()) renderPanel(); } catch (x) { toast(x.message, true); } });
+        row.append(b1, b2, b3); box.append(row);
+        box.append(el("p", "note", "Nothing is sent for you. Send the message yourself; the sub's answer updates the scope and booking dots."));
+      }
+      const mk = el("button", "btn block", cur ? "Make a new link (turns this one off)" : "Make a work order link"); mk.type = "button";
+      mk.style.margin = "10px 14px"; mk.style.width = "calc(100% - 28px)";
+      mk.addEventListener("click", async () => {
+        try { toast((await staffCall("coord-wo", "POST", "", { action: "create", task_id: r.id })).summary); if (desk()) renderPanel(); else render(); }
+        catch (x) { toast(x.message, true); }
+      });
+      box.append(mk);
+    }).catch((x) => box.replaceChildren(el("div", "item", x.message)));
+    return sec;
+  }
+
+  // ========================================================== client links
+  function clientLinksSection(wrap) {
+    if (!isOwner()) return;
+    const sec = el("section", "sec"); sec.append(el("h2", null, "Client timeline links"));
+    sec.append(el("p", "note", "A read-only schedule for the client: stages, progress, milestones and decisions they owe. No subs, no prices. You share it; turning it off ends it."));
+    jobs().forEach((j) => {
+      const l = el("div", "list"); l.style.marginBottom = "10px"; l.append(el("div", "conn-h", short(j.job))); sec.append(l);
+      staffCall("coord-client", "GET", "?job=" + encodeURIComponent(j.job_id)).then(({ links }) => {
+        links.filter((x) => x.active).forEach((x) => {
+          const url = location.origin + "/coord-client.html?t=" + x.token;
+          const it = el("div", "item"); const c = el("div", "main");
+          c.append(el("div", "t", x.label || "Client link"), el("div", "m", "Made " + fmt(String(x.created_at).slice(0, 10)) + (x.last_seen_at ? " · last viewed " + fmt(String(x.last_seen_at).slice(0, 10)) : " · not viewed yet")));
+          const cp = el("button", "btn", "Copy"); cp.type = "button"; cp.addEventListener("click", () => copyText(url, "Client link"));
+          const op = el("a", "btn", "Preview"); op.href = url; op.target = "_blank"; op.rel = "noopener"; op.style.cssText = "display:inline-flex;align-items:center;text-decoration:none;color:inherit";
+          const off = el("button", "btn", "Turn off"); off.type = "button"; off.addEventListener("click", async () => { try { toast((await staffCall("coord-client", "POST", "", { action: "revoke", token: x.token })).summary); render(); } catch (e) { toast(e.message, true); } });
+          const ctl = el("div", "conn-ctl"); ctl.append(cp, op, off); it.append(c, ctl); l.append(it);
+        });
+        const mk = el("button", "btn", "Make a client link"); mk.type = "button"; mk.style.margin = "10px 14px";
+        mk.addEventListener("click", async () => { try { toast((await staffCall("coord-client", "POST", "", { action: "create", job_id: j.job_id, label: short(j.job) + " family" })).summary); render(); } catch (e) { toast(e.message, true); } });
+        l.append(mk);
+      }).catch((e) => l.append(el("div", "item", e.message)));
+    });
+    wrap.append(sec);
+  }
+
+  // ======================================================== daily log photos
+  // Resized on the phone to at most 1600 px before upload, so a site photo is
+  // a couple of hundred KB rather than several MB.
+  function shrink(file) {
+    return new Promise((resolve, reject) => {
+      const img = new Image(); const url = URL.createObjectURL(file);
+      img.onload = () => {
+        const k = Math.min(1, 1600 / Math.max(img.width, img.height));
+        const c = document.createElement("canvas"); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+        const data = c.toDataURL("image/jpeg", 0.75);
+        resolve({ mime: "image/jpeg", data: data.slice(data.indexOf(",") + 1), width: c.width, height: c.height });
+      };
+      img.onerror = () => reject(new Error("That file isn't a photo this browser can read."));
+      img.src = url;
+    });
+  }
+  async function photoUrl(id) {
+    const r = await fetch(API + "coord-log?photo=" + encodeURIComponent(id), { headers: { Authorization: "Bearer " + encodeURIComponent(passcode) } });
+    if (!r.ok) throw new Error("Photo didn't load");
+    return URL.createObjectURL(await r.blob());
   }
 
   // ================================================================ desktop

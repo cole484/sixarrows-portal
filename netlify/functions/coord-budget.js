@@ -4,6 +4,8 @@
 //   POST {action: 'accept', commitment_id, terms}       accept a price for its line (owner)
 //   POST {action: 'place', commitment_id, line_id}      put a quote on a line (owner)
 //   POST {action: 'link', task_id, line_id}             move a visit to another line, or none (owner)
+//   POST {action: 'co_add', job_id, line_id, description, client_amount, budget_change}   a change order (owner)
+//   POST {action: 'co_approve' | 'co_void', id}         approved ones revise their line's budget
 // The coordinator's scheduled run reads the Budget tab every morning and after
 // edits (coordinator/budget.py); nothing here or there writes to the sheet.
 import { db, tx, json, who, may } from './lib/coord-db.js';
@@ -24,7 +26,10 @@ async function view(jobId) {
   const tasks = await q(`select id, name, task_type as type, trade_key as trade, budget_line_id, progress_state as state, library_task_key as key
                          from coord.tasks where job_id = $1 and task_type in ('work', 'material_order')
                            and (conditional = false or activated_at is not null) order by sequence_no`, [jobId]);
-  return { job, lines, prices, tasks };
+  const changes = await q(`select id, budget_line_id, number, description, client_amount::float as client_amount,
+                             budget_change::float as budget_change, status, created_by, approved_by, approved_at
+                           from coord.change_orders where job_id = $1 and status <> 'void' order by number`, [jobId]);
+  return { job, lines, prices, tasks, changes };
 }
 
 export const handler = async (event) => {
@@ -65,6 +70,23 @@ export const handler = async (event) => {
                          board_fields = (select array(select distinct x from unnest(board_fields || array['budget_line_id']) x)) where id = $1`,
                       [t.id, ln ? ln.id : null]);
         jobId = t.job_id; taskId = t.id; r = { summary: ln ? `${t.name} is paid from ${ln.description}` : `${t.name} has no budget line` };
+      } else if (b.action === 'co_add') {
+        const ln = b.line_id ? (await c.query('select id, description from coord.budget_lines where id = $1 and job_id = $2', [b.line_id, b.job_id])).rows[0] : null;
+        need(!b.line_id || ln, 'No such line on this job');
+        need(String(b.description || '').trim(), 'Describe the change');
+        const ca = Number(b.client_amount || 0), bc = Number(b.budget_change || 0);
+        need(Number.isFinite(ca) && Number.isFinite(bc) && (ca || bc), 'Enter what it costs the client, what it adds to the budget, or both');
+        const n = (await c.query('select coalesce(max(number), 0) + 1 as n from coord.change_orders where job_id = $1', [b.job_id])).rows[0].n;
+        await c.query(`insert into coord.change_orders (job_id, budget_line_id, number, description, client_amount, budget_change, created_by)
+                       values ($1, $2, $3, $4, $5, $6, $7)`, [b.job_id, ln ? ln.id : null, n, String(b.description).trim(), ca, bc, me.name]);
+        jobId = b.job_id; r = { summary: `Change order ${n} drafted` };
+      } else if (b.action === 'co_approve' || b.action === 'co_void') {
+        const co = (await c.query('select id, job_id, number, status from coord.change_orders where id = $1', [b.id])).rows[0];
+        need(co, 'No such change order');
+        need(co.status === 'draft' || b.action === 'co_void', 'Already approved');
+        if (b.action === 'co_approve') await c.query(`update coord.change_orders set status = 'approved', approved_by = $2, approved_at = now() where id = $1`, [co.id, me.name]);
+        else await c.query(`update coord.change_orders set status = 'void' where id = $1`, [co.id]);
+        jobId = co.job_id; r = { summary: `Change order ${co.number} ${b.action === 'co_approve' ? 'approved' : 'voided'}` };
       } else need(false, `Unknown action ${b.action}`);
       await c.query(`insert into coord.action_log (actor, action, job_id, task_id, person_id, payload) values ($1, $2, $3, $4, $5, $6)`,
                     [me.role === 'owner' ? 'cole' : 'pm', 'budget_' + b.action, jobId, taskId, me.id,
