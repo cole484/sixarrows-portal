@@ -295,6 +295,10 @@ body.desk .d-head .seg.mode { width: 540px; flex: none }
 .search-big { width: 100%; min-height: 50px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); font-size: 17px }
 .d-search { margin-left: auto; min-height: 34px; width: 200px; border-radius: 17px; border: 0; padding: 4px 12px; background: rgba(255,255,255,.12); color: var(--bar-ink); font-size: 14px }
 .d-search::placeholder { color: var(--bar-ink); opacity: .6 }
+.d-recalc { min-height: 34px; border-radius: 17px; border: 1px solid rgba(255,255,255,.25); background: none; color: var(--bar-ink); padding: 4px 12px; font-size: 13px; white-space: nowrap }
+.demo-bar { background: #fff3d6; color: #5c4400; border: 1px solid #e8c875; border-radius: 10px; padding: 10px 14px; font-size: 14px; display: grid; gap: 8px }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .demo-bar { background: #3a2f12; color: #f3dca0; border-color: #6b5520 } }
+.demo-ctl { display: flex; flex-wrap: wrap; gap: 8px } .demo-ctl .btn { min-height: 38px }
 .seg.mode { max-width: none }
 .log-form label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); font-weight: 500 }
 .log-form input[type="text"], .log-form input[type="date"], .log-form textarea { width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); font-size: 16px }
@@ -643,7 +647,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     const m = $("#main"); m.replaceChildren();
     const wrap = el("div", "stack"); m.append(wrap);
     if (r.view === "task") renderTaskPage(wrap, r.id);
-    else if (r.view === "board") renderBoard(wrap);
+    else if (r.view === "board") { const db_ = demoBar(curJob()); if (db_) wrap.append(db_); renderBoard(wrap); }
     else if (r.view === "messages") renderMessages(wrap);
     else if (r.view === "more") renderMore(wrap);
     else if (r.view === "subs") renderSubs(wrap);
@@ -837,6 +841,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     const m = el("div", "m"); m.append(el("span", "pill " + st.cls, st.text), document.createTextNode("  " + (r.sub ? r.sub : r.type === "work" ? "No sub assigned" : "")));
     head.append(m); s.append(head);
     if (editedTasks().has(r.id)) s.append(el("span", "edited", "Edited · the board updates within 30 minutes"));
+    if (j && j.is_demo) s.append(el("div", "demo-bar", "Practice job: practice subs only."));
     const wf = weatherFor(r.id);
     if (wf) s.append(el("div", "callout", "Weather: " + wf.days.map((d) => fmt(d.date) + " " + d.why).join(" · ")));
 
@@ -1016,7 +1021,8 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
   }
 
   function subOptions(r) {
-    const subs = liveSubs().filter((s) => s.status !== "do_not_use");
+    const job = findTask(r.id)[1], demo = !!(job && job.is_demo);
+    const subs = liveSubs().filter((s) => s.status !== "do_not_use" && !!s.is_demo === demo);
     const match = subs.filter((s) => r.trade && (s.trades || []).includes(r.trade));
     const rest = subs.filter((s) => !match.includes(s));
     const opts = [["", "Pick a sub"]];
@@ -1103,6 +1109,8 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
       const l = el("div", "list"); const a = el("a", "item"); a.href = "#subs";
       const c = el("div", "main"); c.append(el("div", "t", "Subs and the work they do"), el("div", "m", "Who to pick for each kind of work"));
       a.append(c, svg("chev", "chev")); l.append(a);
+      if (can("release_site")) { const rb = el("button", "item"); rb.type = "button"; const rc = el("div", "main");
+        rc.append(el("div", "t", "Recalculate now"), el("div", "m", "Instead of waiting for the next half-hour check")); rb.append(rc); rb.addEventListener("click", recalcNow); l.append(rb); }
       const sa = el("a", "item"); sa.href = "#search"; const sc = el("div", "main");
       sc.append(el("div", "t", "Search"), el("div", "m", "Any task on either job, or any sub")); sa.append(sc, svg("chev", "chev")); l.append(sa);
       if (isOwner()) {
@@ -2001,6 +2009,46 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     inp.addEventListener("input", draw); draw(); setTimeout(() => inp.focus(), 0);
   }
 
+
+  // ================================================================== demo
+  // The practice job: a banner on every one of its screens, a week-at-a-time
+  // simulation, and starting over. Nothing on it reaches a real sub or client.
+  async function recalcNow() {
+    try { toast((await staffCall("coord-recalc", "POST", "", {})).summary); }
+    catch (x) { toast(x.message, true); }
+  }
+  function demoBar(j) {
+    if (!j || !j.is_demo) return null;
+    const bar = el("div", "demo-bar");
+    bar.append(el("b", null, "Practice job."), document.createTextNode(" Practice subs only; nothing here reaches a real sub or client. "));
+    if (can("release_site")) {
+      const sim = el("button", "btn primary", "Simulate the next week"); sim.type = "button";
+      sim.addEventListener("click", () => simulateWeek(j, sim));
+      const again = el("button", "btn", "Start over"); again.type = "button";
+      again.addEventListener("click", async () => {
+        if (again.dataset.sure !== "1") { again.dataset.sure = "1"; again.textContent = "Tap again to start over"; return; }
+        try { toast((await staffCall("coord-demo", "POST", "", { action: "reset", job_id: j.job_id })).summary); await load(); recalcNow(); } catch (x) { toast(x.message, true); }
+      });
+      const rc = el("button", "btn", "Recalculate now"); rc.type = "button"; rc.addEventListener("click", recalcNow);
+      const row = el("div", "demo-ctl"); row.append(sim, again, rc); bar.append(row);
+    }
+    return bar;
+  }
+  async function simulateWeek(j, btn) {
+    const T = j.timeline; if (!T || !window.CoordPlan) return;
+    const P = CoordPlan.plan(T, CoordPlan.overridesFromEdits(RES.edits)), cal = P.cal;
+    // the practice clock: the latest finish so far, or the day before the job starts
+    let clock = CoordPlan.dn(T.project_start) - 1;
+    T.tasks.forEach((t) => { const r = P.res[t.id]; if (r.done && r.ef > clock) clock = r.ef; });
+    const cutoff = cal.addWork(clock, 5);
+    const done = T.tasks.filter((t) => t.active && !P.res[t.id].done && P.res[t.id].ef <= cutoff)
+      .map((t) => ({ task_id: t.id, start: CoordPlan.iso(P.res[t.id].es), end: CoordPlan.iso(P.res[t.id].ef) }));
+    if (!done.length) { toast("Nothing is planned in the next week. Something may be waiting on a booking or a client decision; check Today.", true); return; }
+    btn.disabled = true;
+    try { toast((await staffCall("coord-demo", "POST", "", { action: "advance", job_id: j.job_id, done })).summary + " up to " + fmt(CoordPlan.iso(cutoff))); await load(); recalcNow(); }
+    catch (x) { toast(x.message, true); btn.disabled = false; }
+  }
+
   // ================================================================ desktop
   function renderDesk() {
     const r = route();
@@ -2011,6 +2059,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     deskTop(view);
     const m = $("#main"); m.replaceChildren();
     const wrap = el("div", "stack"); m.append(wrap);
+    if (["job", "timeline", "lookahead", "budget", "log", "punch"].includes(view)) { const db_ = demoBar(curJob()); if (db_) wrap.append(db_); }
     if (view === "job") deskJob(wrap, curJob());
     else if (view === "timeline") deskTimeline(wrap, curJob());
     else if (view === "budget") { renderBudget(wrap); deskTop(view); }
@@ -2045,6 +2094,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     const sq = el("input"); sq.type = "search"; sq.className = "d-search"; sq.placeholder = "Search"; sq.setAttribute("aria-label", "Search tasks and subs");
     sq.addEventListener("focus", () => { if (route().view !== "search") go("search"); });
     if (view !== "search") top.append(sq);
+    if (can("release_site")) { const rb = el("button", "d-recalc", "Recalculate"); rb.type = "button"; rb.title = "Run the coordinator now instead of at the next half-hour check"; rb.addEventListener("click", recalcNow); top.append(rb); }
     const a = el("div", "asof", "Calculated " + new Date(RES.calculated_at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }));
     top.append(a);
   }

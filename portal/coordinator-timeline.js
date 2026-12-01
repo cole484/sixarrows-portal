@@ -134,6 +134,8 @@
         case "handoff": ov.handoff[b.task_id] = b.date ? dn(b.date) : null; break;
         case "set_link": ov.link[b.pred_id + ">" + b.succ_id] = b.strength ? { strength: b.strength, lag: Number(b.lag) || 0 } : "default"; break;
         case "set_link_default": ov.link[b.pred_id + ">" + b.succ_id] = { strength: b.strength, lag: Number(b.lag) || 0 }; break;
+        case "demo_advance": (b.done || []).forEach((x) => { ov.started[x.task_id] = dn(x.start); ov.done[x.task_id] = dn(x.end); }); break;
+        case "demo_reset": Object.keys(ov).forEach((k) => { ov[k] = {}; }); break;
       }
     });
     return ov;

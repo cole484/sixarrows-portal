@@ -33,8 +33,11 @@ const ACTIONS = {
     const t = await task(c, b.task_id);
     need(t.task_type === 'work', 'Only crew work has a sub');
     need(UUID.test(b.sub_id || ''), 'Pick a sub');
-    const s = await c.query('select legal_name from coord.subcontractors where id = $1', [b.sub_id]);
+    const s = await c.query(`select s.legal_name, s.is_demo, j.is_demo as job_demo from coord.subcontractors s, coord.jobs j
+                             where s.id = $1 and j.id = $2`, [b.sub_id, t.job_id]);
     need(s.rows.length, 'No such sub');
+    // practice subs stay on the practice job, real subs on real jobs: nothing practised can reach a real person
+    need(s.rows[0].is_demo === s.rows[0].job_demo, s.rows[0].job_demo ? 'The practice job uses practice subs only' : "Practice subs can't be put on a real job");
     await c.query('update coord.tasks set sub_id = $2 where id = $1', [t.id, b.sub_id]);
     await mark(c, t.id, ['sub_id']);
     return { task: t, summary: `Assigned ${s.rows[0].legal_name}` };

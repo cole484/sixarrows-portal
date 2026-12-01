@@ -30,7 +30,7 @@ export const handler = async (event) => {
     // subs and their kinds of work are read live, so a save on the Subs screen
     // shows at once rather than at the next recalculation
     const subs = await pool.query(
-      `select s.id, s.legal_name, s.status, s.trades_owner, s.notion_trades, s.notes,
+      `select s.id, s.legal_name, s.status, s.trades_owner, s.notion_trades, s.notes, s.is_demo,
               coalesce(array_agg(t.trade_key order by t.trade_key) filter (where t.trade_key is not null), '{}') as trades,
               (select c.phone_e164 from coord.sub_contacts c where c.sub_id = s.id and c.is_primary limit 1) as phone,
               (select c.email from coord.sub_contacts c where c.sub_id = s.id and c.is_primary limit 1) as email
