@@ -250,6 +250,10 @@ body.desk.panel-open .d-groups { grid-template-columns: 1fr }
 body.desk .nav { overflow: hidden }
 tr.today-line td { background: var(--ink); color: var(--bg); font-weight: 600; font-size: 13px; padding: 6px 12px; position: sticky; top: 33px; z-index: 1 }
 .today-card { background: var(--ink); color: var(--bg); font-weight: 600; font-size: 13.5px; padding: 8px 12px; border-radius: 10px }
+tr.today-line.ahead td, .today-card.ahead { background: var(--ok); color: var(--bg) }
+tr.today-line.ahead td { position: static }
+tr.d-tr.soon td:first-child { box-shadow: inset 4px 0 0 var(--warn) }
+.card.soon { box-shadow: inset 4px 0 0 var(--warn) }
 tr.d-tr.behind td:first-child { box-shadow: inset 4px 0 0 var(--bad) }
 .card.behind { box-shadow: inset 4px 0 0 var(--bad) }
 .d-table td { padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: middle }
@@ -605,9 +609,44 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     if (r.type === "external_gate") return { date: r.ready_since || r.start, what: r.ready_since ? "call since" : "inspection" };
     return { date: r.start, what: "due" };
   }
-  const actSort = (rows) => rows.slice().sort((a, b) => String(actBy(a).date).localeCompare(String(actBy(b).date)) || String(a.start).localeCompare(String(b.start)));
-  // above the line is due by today: anything there that isn't on track is behind
-  const behind = (r) => String(actBy(r).date) <= todayISO() && statusOf(r).cls !== "s-ok";
+  // Two lines (Cole, Dec 1): the first is the minimum, the second is where we want
+  // to be. actBy() is the latest safe date; idealBy() is the date that keeps us ahead:
+  // a crew asked at the trade's IDEAL booking weeks, not its minimum. Orders and
+  // choices have no ideal in the library, so they get a cushion ahead of their latest.
+  const CUSHION_DAYS = 14;
+  const minusDays = (iso, n) => { const d = new Date(iso + "T12:00:00"); d.setDate(d.getDate() - n); return d.toISOString().slice(0, 10); };
+  function idealBy(r) {
+    const a = actBy(r), g = r.gates || {};
+    if (r.in_progress) return a.date;
+    if (r.type === "work") return g.booking && g.booking.state !== "green" ? (r.request_by_ideal || r.request_by || r.start) : a.date;
+    if ((r.type === "material_order" && r.latest_order) || (r.type === "decision" && r.decision_latest)) return minusDays(a.date, CUSHION_DAYS);
+    return a.date;
+  }
+  // 1 = behind (the minimum date has passed), 2 = do now to stay ahead, 3 = not yet
+  const band = (r) => String(actBy(r).date) <= todayISO() ? 1 : String(idealBy(r)) <= todayISO() ? 2 : 3;
+  const actSort = (rows) => rows.map((r) => [band(r), r]).sort((a, b) => a[0] - b[0]
+    || String(a[0] === 3 ? idealBy(a[1]) : actBy(a[1]).date).localeCompare(String(a[0] === 3 ? idealBy(b[1]) : actBy(b[1]).date))
+    || String(a[1].start).localeCompare(String(b[1].start))).map((x) => x[1]);
+  const behind = (r) => band(r) === 1 && statusOf(r).cls !== "s-ok";
+  const soon = (r) => band(r) === 2 && statusOf(r).cls !== "s-ok";
+  // Booked out: weeks from today to the first crew visit nobody has said yes to.
+  // Now, and if everything above the second line were done.
+  const unbooked = (r) => r.type === "work" && !r.in_progress && r.gates && r.gates.booking && r.gates.booking.state !== "green";
+  const weeksTo = (iso) => Math.max(0, Math.floor((new Date(iso + "T12:00:00") - new Date(todayISO() + "T12:00:00")) / 864e5 / 7));
+  function bookedOut(rows) {
+    const first = (xs) => xs.filter(unbooked).map((r) => r.start).sort()[0];
+    const now = first(rows), goal = first(rows.filter((r) => band(r) === 3));
+    const say = (d) => d ? weeksTo(d) + (weeksTo(d) === 1 ? " week" : " weeks") : BOARD_WEEKS + "+ weeks";
+    return { now: say(now), goal: say(goal) };
+  }
+  const BOARD_WEEKS = 8;
+  // the two lines, as text: shared by the desktop table and the phone cards
+  function lineText(rows, which) {
+    const n = rows.filter(which === 1 ? behind : soon).length, bo = bookedOut(rows);
+    if (which === 1) return "Minimum line, today " + fmt(todayISO()) + ". Above this should be done or green" + (n ? ": " + n + " behind." : ", and it is.")
+      + " Booked out now: " + bo.now + ".";
+    return "Ahead line. Clear everything above this and you'll be " + bo.goal + " booked out" + (n ? " (" + n + " to do)." : ".");
+  }
 
   function statusOf(r) {
     const g = r.gates || {}; const red = Object.keys(g).filter((k) => g[k].state === "red");
@@ -781,10 +820,10 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
       : filter === "orders" ? (r.type === "material_order" || r.type === "decision") : filter === "calls" ? r.type.startsWith("external") : true);
     const list = el("div", "cards");
     const edited = editedTasks();
-    const sorted = actSort(rows), late = sorted.filter(behind).length; let lined = false;
-    const line = () => { list.append(el("div", "today-card", "Today, " + fmt(todayISO()) + ". Above this line should be done or green" + (late ? ": " + late + " behind." : ", and it is."))); lined = true; };
-    sorted.forEach((r) => { if (!lined && String(actBy(r).date) > todayISO()) line(); list.append(card(r, edited.has(r.id))); });
-    if (rows.length && !lined) line();
+    const sorted = actSort(rows); let lined = 0;
+    const line = (k) => { list.append(el("div", "today-card" + (k === 2 ? " ahead" : ""), lineText(rows, k))); lined = k; };
+    sorted.forEach((r) => { const b = band(r); while (rows.length && lined < Math.min(b - 1, 2)) line(lined + 1); list.append(card(r, edited.has(r.id))); });
+    while (rows.length && lined < 2) line(lined + 1);
     if (!rows.length) list.append(el("div", "empty", "Nothing matches this filter."));
     if (wide()) {
       if (!selected || !rows.some((r) => r.id === selected)) selected = rows[0] && rows[0].id;
@@ -837,7 +876,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
   }
 
   function card(r, isEdited) {
-    const b = el("button", "card" + (behind(r) ? " behind" : "")); b.type = "button";
+    const b = el("button", "card" + (behind(r) ? " behind" : soon(r) ? " soon" : "")); b.type = "button";
     if (wide() && selected === r.id) b.setAttribute("aria-current", "true");
     const row1 = el("div", "row1"); const left = el("div");
     left.append(el("div", "t", r.name), el("div", "m", [TYPES[r.type] ? TYPES[r.type][0] : r.type, r.sub || (r.type === "work" ? "No sub" : null)].filter(Boolean).join(" · ")));
@@ -2211,18 +2250,18 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     tr.append(el("th", null, "Status"));
     const thead = el("thead"); thead.append(tr); table.append(thead);
     const tb = el("tbody"); const edited = editedTasks();
-    const sorted = actSort(rows), late = sorted.filter(behind).length;
-    let lined = false;
-    const line = () => { const lr = el("tr", "today-line"); const td = el("td"); td.colSpan = 11;
-      td.textContent = "Today, " + fmt(todayISO()) + ". Everything above this line should be done or green" + (late ? ": " + late + " behind." : ", and it is."); lr.append(td); tb.append(lr); lined = true; };
+    const sorted = actSort(rows);
+    let lined = 0;
+    const line = (k) => { const lr = el("tr", "today-line" + (k === 2 ? " ahead" : "")); const td = el("td"); td.colSpan = 11;
+      td.textContent = lineText(rows, k); lr.append(td); tb.append(lr); lined = k; };
     sorted.forEach((r) => {
-      if (!lined && String(actBy(r).date) > todayISO()) line();
-      const row = el("tr", "d-tr" + (behind(r) ? " behind" : "")); row.tabIndex = 0; row.dataset.id = r.id;
+      const bd = band(r); while (lined < Math.min(bd - 1, 2)) line(lined + 1);
+      const row = el("tr", "d-tr" + (behind(r) ? " behind" : soon(r) ? " soon" : "")); row.tabIndex = 0; row.dataset.id = r.id;
       if (panelId === r.id) row.setAttribute("aria-current", "true");
       const tdT = el("td", "task", r.name); tdT.append(el("small", null, [TYPES[r.type] ? TYPES[r.type][0] : r.type, r.trade].filter(Boolean).join(" · ")));
       if (edited.has(r.id)) tdT.append(el("span", "edited", "Edited · updating"));
       const subTd = el("td", "sub" + (!r.sub && r.type === "work" ? " none" : ""), r.sub || (r.type === "work" ? "None yet" : ""));
-      const ab = actBy(r), tdA = el("td", "date", fmt(ab.date)); tdA.append(el("small", null, ab.what));
+      const ab = actBy(r), ib = idealBy(r), tdA = el("td", "date", fmt(ab.date)); tdA.append(el("small", null, ab.what + (ib !== ab.date ? " · ideally " + fmt(ib) : "")));
       row.append(tdT, tdA, el("td", "date", fmt(r.start) + (r.end && r.end !== r.start ? " – " + fmt(r.end) : "")), subTd);
       GATES.forEach(([k, label, name]) => {
         const td = el("td", "gc"); const g = (r.gates || {})[k];
@@ -2235,7 +2274,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
       row.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openTask(r.id); } });
       tb.append(row);
     });
-    if (rows.length && !lined) line();
+    while (rows.length && lined < 2) line(lined + 1);
     if (!rows.length) { const er = el("tr"); const td = el("td", null, "Nothing matches this filter."); td.colSpan = 11; er.append(td); tb.append(er); }
     table.append(tb); box.append(table); wrap.append(box);
     const key = el("div", "d-key");
