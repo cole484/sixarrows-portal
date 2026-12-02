@@ -1091,9 +1091,14 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     const f = el("form"); f.hidden = openAct !== key;
     const inputs = {};
     let pair = null;
-    fields.forEach(([name, type, value, text, options], n) => {
+    fields.forEach(([name, type, value, text, options, more], n) => {
       const lab = el("label", null, text); let i;
-      if (type === "select") { i = el("select"); options.forEach(([v, t, dis]) => { const o = el("option", null, t); o.value = v; if (dis) o.disabled = true; i.append(o); }); }
+      const fill = (sel, list) => { sel.replaceChildren(); list.forEach(([v, t, dis]) => { const o = el("option", null, t); o.value = v; if (dis) o.disabled = true; sel.append(o); }); };
+      if (type === "select") {
+        i = el("select"); fill(i, options);
+        // "Show every sub…" swaps in the long list only when someone asks for it
+        if (more) i.addEventListener("change", () => { if (i.value === "__all") { fill(i, more); i.value = ""; i.focus(); } });
+      }
       else { i = el("input"); i.type = type; if (value != null) i.value = value; if (type === "number") { i.min = "0"; i.step = "0.01"; i.inputMode = "decimal"; } }
       i.id = "f-" + key + "-" + name; inputs[name] = i; lab.append(i);
       // two dates in a row (start and end) share a line
@@ -1142,16 +1147,21 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     return v;
   }
 
-  function subOptions(r) {
+  // Who can do this visit: only the subs ticked for its kind of work. Everyone
+  // else stays behind "Show every sub…", labelled with what they do.
+  function subChoices(r) {
     const job = findTask(r.id)[1], demo = !!(job && job.is_demo);
     const subs = liveSubs().filter((s) => s.status !== "do_not_use" && !!s.is_demo === demo);
     const match = subs.filter((s) => r.trade && (s.trades || []).includes(r.trade));
-    const rest = subs.filter((s) => !match.includes(s));
-    const opts = [["", "Pick a sub"]];
-    if (r.trade && !match.length) opts.push(["", "─ Nobody is set up for " + tradeName(r.trade) + " (Subs screen) ─", true]);
-    if (match.length) { opts.push(["", "─ Does " + tradeName(r.trade) + " ─", true]); match.forEach((s) => opts.push([s.id, s.legal_name])); opts.push(["", "─ Everyone else ─", true]); }
-    rest.forEach((s) => opts.push([s.id, s.legal_name]));
-    return opts;
+    const what = (s) => (s.trades || []).length ? " (" + s.trades.map(tradeName).join(", ") + ")" : " (nothing ticked)";
+    const short = [["", match.length ? "Pick a sub" : r.trade ? "Nobody does " + tradeName(r.trade) + " yet" : "Pick a sub"]];
+    match.forEach((s) => short.push([s.id, s.legal_name]));
+    short.push(["__all", "Show every sub…"]);
+    const all = [["", "Every sub"]];
+    match.forEach((s) => all.push([s.id, s.legal_name + what(s)]));
+    if (match.length) all.push(["", "─ Not set up for " + tradeName(r.trade) + " ─", true]);
+    subs.filter((s) => !match.includes(s)).forEach((s) => all.push([s.id, s.legal_name + what(s)]));
+    return [short, all];
   }
 
   function actionsFor(r) {
@@ -1166,7 +1176,9 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
       return out;
     }
     if (r.type === "work") {
-      a("sub", r.sub ? "Change the sub" : "Assign a sub", [["sub_id", "select", null, "Sub", subOptions(r)]],
+      const [short, all] = subChoices(r), nobody = r.trade && short.length === 2;
+      a("sub", r.sub ? "Change the sub" : "Assign a sub", [["sub_id", "select", null, nobody
+        ? "Nobody is ticked for " + tradeName(r.trade) + ". Tick them on the Subs screen, or show every sub." : "Sub", short, all]],
         (v) => v.sub_id ? edit({ action: "assign_sub", task_id: id, sub_id: v.sub_id }) : toast("Pick a sub first.", true), { save: "Assign" });
       const g = r.gates || {}, said = (yes, no, base) => { const v = lastSaid(id, yes, no); return v == null ? base : v; };
       const booked = !!(g.booking && g.booking.state === "green");
