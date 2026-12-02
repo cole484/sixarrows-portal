@@ -21,6 +21,11 @@ button { font: inherit; font-weight: 600; min-height: 50px; border-radius: 12px;
 button.primary { background: var(--sage); border-color: var(--sage); color: #fff } button:disabled { opacity: .5 }
 .done { border-color: var(--ok) } .done b { color: var(--ok) } .err { color: var(--bad); font-weight: 600 }
 .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px } [hidden] { display: none !important }
+.money { position: relative } .money span { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--muted) }
+.money input { padding-left: 26px }
+.tick { display: flex; gap: 10px; align-items: center; color: var(--ink); font-size: 15px }
+.tick input { width: 22px; height: 22px; flex: none; accent-color: var(--sage) }
+input[type=date] { -webkit-appearance: none; appearance: none; min-width: 0; height: 46px; text-align: left }
 </style>
 </head>
 <body>
@@ -46,11 +51,27 @@ button.primary { background: var(--sage); border-color: var(--sage); color: #fff
       const sc = el("div", "card"); sc.append(el("p", "muted", "Scope and what done looks like"));
       const ul = el("ul"); w.scope.split("\n").filter(Boolean).forEach((x) => ul.append(el("li", null, x.replace(/^Step:\s*/, "")))); sc.append(ul); m.append(sc);
     }
-    if (w.state === "accepted") { const d = el("div", "card done"); d.append(el("b", null, "Accepted. Thank you."), el("p", "muted", "Six Arrows has your confirmation for these dates.")); m.append(d); return; }
-    if (w.state === "counter") { const d = el("div", "card"); d.append(el("b", null, "You proposed " + day(w.answer_start) + (w.answer_end && w.answer_end !== w.answer_start ? " to " + day(w.answer_end) : "")), el("p", "muted", "Six Arrows will confirm. You can still accept the original dates below.")); m.append(d); }
+    const money = (n) => "$" + Number(n).toLocaleString("en-US", { minimumFractionDigits: Number(n) % 1 ? 2 : 0, maximumFractionDigits: 2 });
+    const priceLine = () => w.price ? "Your price: " + money(w.price) + (w.terms ? " · " + w.terms : "") : w.quoted ? "Price: per the quote you already sent" : null;
+    if (w.state === "accepted") { const d = el("div", "card done"); d.append(el("b", null, "Accepted. Thank you."), el("p", "muted", "Six Arrows has your confirmation for these dates."));
+      if (priceLine()) d.append(el("p", null, priceLine()), el("p", "muted", "Six Arrows will confirm the price with you."));
+      m.append(d); return; }
+    if (w.state === "counter") { const d = el("div", "card"); d.append(el("b", null, "You proposed " + day(w.answer_start) + (w.answer_end && w.answer_end !== w.answer_start ? " to " + day(w.answer_end) : "")), el("p", "muted", "Six Arrows will confirm. You can still accept the original dates below.")); if (priceLine()) d.append(el("p", null, priceLine())); m.append(d); }
     const f = el("form", "card");
     const name = el("input"); name.id = "name"; name.autocomplete = "name"; name.required = true;
     const ln = el("label", null, "Your name"); ln.append(name); f.append(ln);
+    // the price for this visit: required, unless a quote is already with Six Arrows
+    const price = el("input"); price.id = "price"; price.inputMode = "decimal"; price.autocomplete = "off"; price.placeholder = "0";
+    if (w.price) price.value = w.price;
+    const pw = el("div", "money"); pw.append(el("span", null, "$"), price);
+    const lp = el("label", null, "Your price for this work"); lp.append(pw);
+    const terms = el("input"); terms.id = "terms"; terms.placeholder = "For example: 50% at start, 50% when done"; if (w.terms) terms.value = w.terms;
+    const lt = el("label", null, "Payment terms"); lt.append(terms);
+    const q = el("input"); q.type = "checkbox"; q.id = "quoted"; q.checked = !!w.quoted && !w.price;
+    const lq = el("label", "tick"); lq.append(q, document.createTextNode("I already sent Six Arrows a quote for this"));
+    const sync = () => { lp.hidden = lt.hidden = q.checked; };
+    q.addEventListener("change", sync); sync();
+    f.append(lp, lt, lq);
     const accept = el("button", "primary", "Accept the scope and these dates"); accept.type = "button"; accept.disabled = !w.start;
     const other = el("button", null, "Propose other dates"); other.type = "button";
     const alt = el("div"); alt.hidden = true; alt.style.cssText = "display:grid;gap:10px";
@@ -65,11 +86,15 @@ button.primary { background: var(--sage); border-color: var(--sage); color: #fff
     other.addEventListener("click", () => { alt.hidden = !alt.hidden; });
     const go = async (answer) => {
       if (!name.value.trim()) { msg.textContent = "Please enter your name."; msg.hidden = false; return; }
+      const amt = Number(price.value.replace(/[$,\s]/g, ""));
+      if (!q.checked && !(amt > 0)) { msg.textContent = "Please enter your price, or tick that you already sent a quote."; msg.hidden = false; price.focus(); return; }
       accept.disabled = send.disabled = true; msg.hidden = true;
       try { const out = await api({ method: "POST", headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ t, answer, name: name.value, start: s.value, end: e.value, note: note.value }) });
-            m.append(Object.assign(el("div", "card done"), { innerHTML: "" })); show(Object.assign(w, { state: answer === "accept" ? "accepted" : "counter", answer_start: s.value, answer_end: e.value || s.value }));
-            const d = el("p", "muted", out.summary); m.append(d); }
+              body: JSON.stringify({ t, answer, name: name.value, start: s.value, end: e.value, note: note.value,
+                                     price: q.checked ? null : price.value, terms: q.checked ? null : terms.value, quoted: q.checked }) });
+            show(Object.assign(w, { state: answer === "accept" ? "accepted" : "counter", answer_start: s.value, answer_end: e.value || s.value,
+              price: q.checked ? null : amt, terms: q.checked ? null : terms.value.trim(), quoted: q.checked }));
+            void out; }
       catch (x) { msg.textContent = x.message; msg.hidden = false; accept.disabled = send.disabled = false; }
     };
     accept.addEventListener("click", () => go("accept"));

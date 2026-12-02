@@ -1990,9 +1990,27 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
                    (cur.state === "counter" ? " · they proposed " + fmt(cur.answer_start) + (cur.answer_end !== cur.answer_start ? " to " + fmt(cur.answer_end) : "") : "") +
                    (cur.answered_by ? " · " + cur.answered_by : "") + (cur.answer_note ? " · “" + cur.answer_note + "”" : "")));
         it.append(c); box.append(it);
+        // the sub's price: proposed until the owner accepts it
+        if (cur.price_offered || cur.quoted_already) {
+          const pi = el("div", "item"); const pc = el("div", "main");
+          const amt = cur.price_offered ? "$" + Number(cur.price_offered).toLocaleString("en-US", { minimumFractionDigits: Number(cur.price_offered) % 1 ? 2 : 0 }) : null;
+          pc.append(el("div", "t", amt ? "Their price: " + amt : "Price: per the quote they already sent"),
+                    el("div", "m", amt ? (cur.terms_offered ? "Terms: " + cur.terms_offered : "No payment terms given")
+                      + " · " + (cur.price_status === "accepted" ? "accepted" : cur.price_status === "proposed" ? "not accepted yet" : "replaced") : "Check the quote on the Budget screen"));
+          pi.append(pc); box.append(pi);
+          if (cur.price_status === "proposed" && can("accept_wo_price")) {
+            const f = el("form", "row"); f.style.padding = "0 14px 10px";
+            const ti = el("input"); ti.id = "wo-terms-" + cur.id; ti.value = cur.terms_offered || ""; ti.placeholder = "Payment terms"; ti.setAttribute("aria-label", "Payment terms");
+            ti.style.cssText = "flex:2;min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);min-width:0";
+            const ok = el("button", "btn primary", "Accept price"); ok.type = "submit";
+            f.append(ti, ok);
+            f.addEventListener("submit", (e) => { e.preventDefault(); edit({ action: "accept_wo_price", task_id: r.id, commitment_id: cur.commitment_id, terms: ti.value }); });
+            box.append(f);
+          }
+        }
         const first = (r.sub || "").split(" ")[0];
         const msg = "Hi, this is Six Arrows Construction. Here is the work order for " + r.name + " on the " + short(j.job) + " job, " +
-          fmt(cur.start_on) + (cur.end_on && cur.end_on !== cur.start_on ? " to " + fmt(cur.end_on) : "") + ". Please look over the scope and accept or propose other dates: " + link;
+          fmt(cur.start_on) + (cur.end_on && cur.end_on !== cur.start_on ? " to " + fmt(cur.end_on) : "") + ". Please look over the scope, give us your price, and accept or propose other dates: " + link;
         const row = el("div", "row"); row.style.padding = "10px 14px";
         const b1 = el("button", "btn primary", "Copy text message"); b1.type = "button"; b1.addEventListener("click", () => copyText(msg, "Message"));
         const b2 = el("button", "btn", "Copy link"); b2.type = "button"; b2.addEventListener("click", () => copyText(link, "Link"));

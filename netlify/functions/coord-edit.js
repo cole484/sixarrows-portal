@@ -145,6 +145,22 @@ const ACTIONS = {
                   [t.job_id, t.id, t.sub_id, line, amount.toFixed(2), b.terms || null, b._by]);
     return { task: t, summary: `Price $${amount.toLocaleString('en-US')}${line ? ' for its budget line' : ''}` };
   },
+  // the price a sub gave on a work order, accepted as it stands. Owner only (it
+  // is money); terms can be filled in or corrected on the way.
+  async accept_wo_price(c, b) {
+    const t = await task(c, b.task_id);
+    need(UUID.test(b.commitment_id || ''), 'Which price?');
+    const cm = (await c.query(`select id, budget_line_id, amount, payment_terms, status from coord.commitments where id = $1 and task_id = $2`,
+                              [b.commitment_id, t.id])).rows[0];
+    need(cm, 'No such price on this task');
+    need(cm.status === 'proposed', cm.status === 'accepted' ? 'Already accepted' : 'That price was replaced by a newer one');
+    const terms = String(b.terms ?? cm.payment_terms ?? '').trim() || null;
+    if (cm.budget_line_id) await c.query(`update coord.commitments set status = 'superseded' where budget_line_id = $1 and status = 'accepted'`, [cm.budget_line_id]);
+    else await c.query(`update coord.commitments set status = 'superseded' where task_id = $1 and status = 'accepted'`, [t.id]);
+    await c.query(`update coord.commitments set status = 'accepted', payment_terms = $2, accepted_by = $3, accepted_at = now() where id = $1`,
+                  [cm.id, terms, b._by]);
+    return { task: t, summary: `Accepted $${Number(cm.amount).toLocaleString('en-US', { minimumFractionDigits: Number(cm.amount) % 1 ? 2 : 0 })}${cm.budget_line_id ? ' for its budget line' : ''}` };
+  },
   // which kinds of work a sub does. From now on the coordinator owns this sub's
   // list. Notion is not changed.
   async set_trades(c, b) {

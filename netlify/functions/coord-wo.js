@@ -7,9 +7,12 @@
 //     POST {action: 'revoke', id}
 //   The sub (the link is the key, no sign-in):
 //     GET  ?t=<token>                         what they see; the first look is recorded
-//     POST {t, answer: 'accept' | 'counter', start?, end?, note?, name}
+//     POST {t, answer: 'accept' | 'counter', start?, end?, note?, name, price?, terms?, quoted?}
 // Accepting acknowledges the scope and confirms the booking for the dates
 // offered. Proposing other dates records a request for those dates instead.
+// Either way the sub gives a price (or says a quote is already with us). The
+// price is filed as PROPOSED on the task's budget line: it counts toward the
+// money gate only once Cole accepts it, here or on the Budget screen.
 import { randomBytes } from 'node:crypto';
 import { db, tx, json, who, may } from './lib/coord-db.js';
 
@@ -19,6 +22,7 @@ function need(c, m, status = 400) { if (!c) { const e = new Error(m); e.status =
 async function forSub(token) {
   const r = await db().query(
     `select w.id, w.state, w.scope_text, w.start_on::text, w.end_on::text, w.answer_start::text, w.answer_end::text, w.answered_at,
+            w.price_offered, w.terms_offered, w.quoted_already,
             t.name as task, t.trade_key as trade, j.name as job, j.address, j.location, s.legal_name as sub
      from coord.work_orders w join coord.tasks t on t.id = w.task_id join coord.jobs j on j.id = w.job_id
      left join coord.subcontractors s on s.id = w.sub_id where w.token = $1`, [token]);
@@ -41,14 +45,32 @@ export const handler = async (event) => {
         if (wo.state === 'open') await db().query(`update coord.work_orders set state = 'opened', opened_at = now() where id = $1`, [wo.id]);
         return json(200, { job, address: wo.address || wo.location, task: wo.task, trade: wo.trade, sub: wo.sub,
                            scope: wo.scope_text, start: wo.start_on, end: wo.end_on, state: wo.state === 'open' ? 'opened' : wo.state,
-                           answer_start: wo.answer_start, answer_end: wo.answer_end });
+                           answer_start: wo.answer_start, answer_end: wo.answer_end,
+                           price: wo.price_offered, terms: wo.terms_offered, quoted: wo.quoted_already });
       }
       need(['accept', 'counter'].includes(b.answer), 'Choose accept or propose other dates');
       need(!['accepted'].includes(wo.state), 'Already accepted. Thank you.');
       const name = String(b.name || '').trim().slice(0, 80); need(name, 'Enter your name');
       const note = String(b.note || '').trim().slice(0, 1000) || null;
+      const price = Math.round(Number(String(b.price ?? '').replace(/[$,\s]/g, '')) * 100) / 100;
+      const quoted = b.quoted === true;
+      need((Number.isFinite(price) && price > 0) || quoted, 'Enter your price, or tick that you already sent Six Arrows a quote');
+      need(!(price > 99999999), 'That price is too large');
+      const terms = String(b.terms || '').trim().slice(0, 300) || null;
       const out = await tx(async (c) => {
         const w = (await c.query('select id, job_id, task_id, sub_id, start_on, end_on, scope_text from coord.work_orders where id = $1', [wo.id])).rows[0];
+        // the price: proposed only, on the visit's budget line, replacing an earlier
+        // price from a work order for the same visit that nobody has accepted yet
+        let cid = null;
+        if (price > 0) {
+          await c.query(`update coord.commitments set status = 'void' where task_id = $1 and status = 'proposed' and note like 'From the work order%'`, [w.task_id]);
+          cid = (await c.query(`insert into coord.commitments (job_id, task_id, sub_id, budget_line_id, amount, payment_terms, status, vendor, note)
+                                select $1, t.id, $3, t.budget_line_id, $4, $5, 'proposed', s.legal_name, $6
+                                  from coord.tasks t left join coord.subcontractors s on s.id = $3 where t.id = $2 returning id`,
+                               [w.job_id, w.task_id, w.sub_id, price, terms, 'From the work order, by ' + name])).rows[0].id;
+        }
+        await c.query(`update coord.work_orders set price_offered = $2, terms_offered = $3, quoted_already = $4, commitment_id = coalesce($5, commitment_id) where id = $1`,
+                      [w.id, price > 0 ? price : null, terms, quoted && !(price > 0), cid]);
         if (b.answer === 'accept') {
           need(w.start_on, 'No dates were offered; please propose dates');
           const cur = (await c.query(`select id, version, state from coord.scope_packages where task_id = $1 and state <> 'superseded' order by version desc limit 1`, [w.task_id])).rows[0];
@@ -71,7 +93,8 @@ export const handler = async (event) => {
         }
         await c.query(`insert into coord.action_log (actor, action, job_id, task_id, sub_id, payload) values ('sub', $1, $2, $3, $4, $5)`,
                       [b.answer === 'accept' ? 'work_order_accepted' : 'work_order_counter', w.job_id, w.task_id, w.sub_id,
-                       JSON.stringify({ source: 'work order', by: name, note, start: b.start || null, end: b.end || null })]);
+                       JSON.stringify({ source: 'work order', by: name, note, start: b.start || null, end: b.end || null,
+                                        price: price > 0 ? price : null, terms, quoted })]);
         return b.answer === 'accept' ? 'Accepted. Thank you; Six Arrows has your confirmation.' : 'Thank you. Six Arrows will confirm your dates.';
       });
       return json(200, { ok: true, summary: out });
@@ -82,8 +105,11 @@ export const handler = async (event) => {
     if (event.httpMethod === 'GET') {
       need(/^[0-9a-f-]{36}$/i.test(qs.task || ''), 'Which task?');
       const r = await db().query(`select w.id, w.token, w.state, w.start_on::text, w.end_on::text, w.answer_start::text, w.answer_end::text,
-                                    w.answer_note, w.answered_by, w.answered_at, w.opened_at, w.created_at, w.created_by, s.legal_name as sub
+                                    w.answer_note, w.answered_by, w.answered_at, w.opened_at, w.created_at, w.created_by, s.legal_name as sub,
+                                    w.price_offered, w.terms_offered, w.quoted_already, w.commitment_id, c.status as price_status,
+                                    c.budget_line_id as price_line
                                   from coord.work_orders w left join coord.subcontractors s on s.id = w.sub_id
+                                  left join coord.commitments c on c.id = w.commitment_id
                                   where w.task_id = $1 order by w.created_at desc`, [qs.task]);
       return json(200, { work_orders: r.rows });
     }
