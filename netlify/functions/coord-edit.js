@@ -161,6 +161,14 @@ const ACTIONS = {
                   [cm.id, terms, b._by]);
     return { task: t, summary: `Accepted $${Number(cm.amount).toLocaleString('en-US', { minimumFractionDigits: Number(cm.amount) % 1 ? 2 : 0 })}${cm.budget_line_id ? ' for its budget line' : ''}` };
   },
+  // how a sub wants work orders: both, email only, or text only
+  async set_contact_pref(c, b) {
+    need(UUID.test(b.sub_id || ''), 'sub_id is missing');
+    need(['both', 'email', 'text'].includes(b.pref), 'Pick both, email or text');
+    const s = await c.query('update coord.subcontractors set contact_pref = $2, updated_at = now() where id = $1 returning legal_name', [b.sub_id, b.pref]);
+    need(s.rows.length, 'No such sub');
+    return { sub: b.sub_id, summary: `${s.rows[0].legal_name}: work orders by ${b.pref === 'both' ? 'text and email' : b.pref + ' only'}` };
+  },
   // which kinds of work a sub does. From now on the coordinator owns this sub's
   // list. Notion is not changed.
   async set_trades(c, b) {

@@ -94,7 +94,7 @@ function fmtDate(iso) {
 // What is actually missing, phrased as the sub would need to hear it. The
 // explanatory aside belongs in the first email only; repeating "we do not have
 // one on file for you" in a third follow-up reads as talking down to them.
-function needsClause({ coiState, coiExpiry, needsW9 }, terse = false) {
+export function needsClause({ coiState, coiExpiry, needsW9 }, terse = false) {
   const parts = [];
   if (coiState === 'expired') {
     const on = fmtDate(coiExpiry);

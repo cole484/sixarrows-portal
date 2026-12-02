@@ -52,9 +52,13 @@ input[type=date] { -webkit-appearance: none; appearance: none; min-width: 0; hei
       const ul = el("ul"); w.scope.split("\n").filter(Boolean).forEach((x) => ul.append(el("li", null, x.replace(/^Step:\s*/, "")))); sc.append(ul); m.append(sc);
     }
     const money = (n) => "$" + Number(n).toLocaleString("en-US", { minimumFractionDigits: Number(n) % 1 ? 2 : 0, maximumFractionDigits: 2 });
-    const priceLine = () => w.price ? "Your price: " + money(w.price) + (w.terms ? " · " + w.terms : "") : w.quoted ? "Price: per the quote you already sent" : null;
+    if ((w.paperwork || []).length) { const pp = el("div", "card"); pp.append(el("p", "muted", "Before you start we also need"));
+      const ul2 = el("ul"); w.paperwork.forEach((x) => ul2.append(el("li", null, x.charAt(0).toUpperCase() + x.slice(1)))); pp.append(ul2,
+        el("p", "muted", "This is the same for every job you do with us. Reply to our email with it attached, or have your agent send it to cole@sixarrowsconstruction.com.")); m.append(pp); }
+    const ours = w.our_price != null && Number(w.our_price) > 0;
+    const priceLine = () => w.price ? (ours && Math.abs(Number(w.price) - Number(w.our_price)) < 0.005 ? "Price confirmed: " : "Your price: ") + money(w.price) + (w.terms ? " · " + w.terms : "") : w.quoted ? "Price: per the quote you already sent" : null;
     if (w.state === "accepted") { const d = el("div", "card done"); d.append(el("b", null, "Accepted. Thank you."), el("p", "muted", "Six Arrows has your confirmation for these dates."));
-      if (priceLine()) d.append(el("p", null, priceLine()), el("p", "muted", "Six Arrows will confirm the price with you."));
+      if (priceLine()) d.append(el("p", null, priceLine()), el("p", "muted", ours && Math.abs(Number(w.price) - Number(w.our_price)) < 0.005 ? "That's the price we agreed." : "Six Arrows will confirm the price with you."));
       m.append(d); return; }
     if (w.state === "counter") { const d = el("div", "card"); d.append(el("b", null, "You proposed " + day(w.answer_start) + (w.answer_end && w.answer_end !== w.answer_start ? " to " + day(w.answer_end) : "")), el("p", "muted", "Six Arrows will confirm. You can still accept the original dates below.")); if (priceLine()) d.append(el("p", null, priceLine())); m.append(d); }
     const f = el("form", "card");
@@ -62,11 +66,11 @@ input[type=date] { -webkit-appearance: none; appearance: none; min-width: 0; hei
     const ln = el("label", null, "Your name"); ln.append(name); f.append(ln);
     // the price for this visit: required, unless a quote is already with Six Arrows
     const price = el("input"); price.id = "price"; price.inputMode = "decimal"; price.autocomplete = "off"; price.placeholder = "0";
-    if (w.price) price.value = w.price;
+    if (w.price) price.value = w.price; else if (ours) price.value = Number(w.our_price);
     const pw = el("div", "money"); pw.append(el("span", null, "$"), price);
-    const lp = el("label", null, "Your price for this work"); lp.append(pw);
-    const terms = el("input"); terms.id = "terms"; terms.placeholder = "For example: 50% at start, 50% when done"; if (w.terms) terms.value = w.terms;
-    const lt = el("label", null, "Payment terms"); lt.append(terms);
+    const lp = el("label", null, ours ? "Price, as we discussed (change it if it's not right)" : "Your price for this work"); lp.append(pw);
+    const terms = el("input"); terms.id = "terms"; terms.placeholder = "For example: 50% at start, 50% when done"; if (w.terms) terms.value = w.terms; else if (w.our_terms) terms.value = w.our_terms;
+    const lt = el("label", null, "How you'll bill for it (payment terms)"); lt.append(terms);
     const q = el("input"); q.type = "checkbox"; q.id = "quoted"; q.checked = !!w.quoted && !w.price;
     const lq = el("label", "tick"); lq.append(q, document.createTextNode("I already sent Six Arrows a quote for this"));
     const sync = () => { lp.hidden = lt.hidden = q.checked; };

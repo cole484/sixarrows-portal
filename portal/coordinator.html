@@ -156,6 +156,32 @@ svg { max-width: 24px; max-height: 24px }
 .act.chk .lbl { display: grid; gap: 2px }
 .act.chk .lbl small { font: 400 13px var(--f-body); color: var(--muted) }
 .act.chk > button:disabled { opacity: .6 }
+.act.send > button { justify-content: flex-start; gap: 12px; padding: 10px 14px }
+.act.send > button svg { margin-left: auto }
+.act.send .light { flex: none; width: 14px; height: 14px; border-radius: 50%; background: var(--na); box-shadow: 0 0 0 3px var(--sunk) }
+.act.send.ready .light { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-wash) }
+.act.send .lbl { display: grid; gap: 2px } .act.send .lbl small { font: 400 13px var(--f-body); color: var(--muted) }
+.act.send.ready { border-color: var(--ok) }
+.send-body { padding: 0 14px 14px; display: grid; gap: 12px }
+.send-checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 14px }
+.send-checks li { display: grid; grid-template-columns: 12px 92px 1fr; gap: 8px; align-items: baseline }
+.send-checks .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--na); transform: translateY(1px) }
+.send-checks .ok .dot { background: var(--ok) } .send-checks .warn .dot { background: var(--warn) } .send-checks .bad .dot { background: var(--bad) }
+.send-checks b { font-weight: 600 } .send-checks span:last-child { color: var(--muted); overflow-wrap: anywhere }
+.send-form { display: grid; gap: 10px }
+.send-form label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); font-weight: 500 }
+.send-form input:not([type=checkbox]) { width: 100%; min-width: 0; min-height: 44px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg) }
+.send-form .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px }
+.send-chan { display: grid; gap: 6px } .send-form label.tick { display: flex; gap: 10px; align-items: center; font-size: 14px; color: var(--ink) }
+.send-form label.tick input { width: 20px; height: 20px; accent-color: var(--sage) }
+.send-prev { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; background: var(--bg); display: grid; gap: 4px }
+.send-prev summary { font-weight: 600; cursor: pointer } .send-prev small { color: var(--muted); font-size: 12px; margin-top: 6px; display: block }
+.send-prev .subj { font-weight: 600; font-size: 14px }
+.send-prev pre { margin: 0; white-space: pre-wrap; font: 13.5px/1.45 var(--f-body); overflow-wrap: anywhere }
+.send-prev pre.txt { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px }
+.send-form .btn.primary { position: static !important; box-shadow: none !important }
+label.pref { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); margin-top: 6px }
+label.pref select { min-height: 34px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); padding: 2px 8px }
 .btn { min-height: 48px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); font-weight: 600; padding: 0 16px }
 .btn.primary { background: var(--sage); border-color: var(--sage); color: #fff }
 .btn.block { width: 100% }
@@ -1184,15 +1210,14 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
       const booked = !!(g.booking && g.booking.state === "green");
       const asked = said(["mark_requested", "mark_booked"], ["unmark_requested"],
         booked || !!(g.booking && g.booking.reasons.some((x) => x.startsWith("requested"))));
-      if (can("mark_requested") && !booked) out.push(check(id + "-asked", "Asked the sub for these dates",
-        asked ? "Waiting for their yes. When they confirm, fill in Booked." : "Tick once you've asked, so nobody asks twice.", asked,
+      if (!booked && can("scope_sent")) out.push(sendCard(r));
+      if (can("mark_requested") && !booked) out.push(check(id + "-asked", "Asked another way (call or in person)",
+        asked ? "Waiting for their yes. When they confirm, fill in Booked." : "Only if you didn't use Send to sub.", asked,
         () => r.sub ? edit({ action: "mark_requested", task_id: id, start: r.start, end: r.end }) : (toast("Assign a sub first.", true), false),
         () => edit({ action: "unmark_requested", task_id: id })));
       a("booked", "Booked", [["start", "date", r.confirmed || r.start, "Start"], ["end", "date", r.end, "End"]],
         (v) => edit({ action: "mark_booked", task_id: id, start: v.start, end: v.end }), { save: "Save booking" });
       const sc = g.scope, accepted = said(["scope_accepted"], ["scope_unaccept", "scope_sent"], !!(sc && sc.state === "green"));
-      if (!accepted) a("scope-sent", "Scope sent to the sub", [["note", "text", null, "Anything beyond the checklist (optional)"]],
-        (v) => edit({ action: "scope_sent", task_id: id, note: v.note || null }), { save: "Mark sent" });
       if (can("scope_accepted")) out.push(check(id + "-scope-ok", "Sub accepted the scope", accepted ? null : "They've agreed to the checklist for this visit.", accepted,
         () => r.sub ? edit({ action: "scope_accepted", task_id: id }) : (toast("Assign a sub first.", true), false),
         () => edit({ action: "scope_unaccept", task_id: id })));
@@ -1414,6 +1439,14 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     const head = el("div", "head");
     head.append(el("div", "kind", "Sub"), el("div", "t", s.legal_name), el("div", "m", [s.phone, s.email].filter(Boolean).join(" · ") || "No contact on file"));
     const sc = el("div", "m scorecard"); sc.append(scoreText(s.id)); head.append(sc);
+    if (!s.is_demo) {
+      const pl = el("label", "pref"); pl.append(document.createTextNode("Send work orders by "));
+      const ps = el("select"); ps.id = "pref-" + s.id;
+      [["both", "text and email"], ["email", "email only"], ["text", "text only"]].forEach(([v, t]) => { const o = el("option", null, t); o.value = v; ps.append(o); });
+      ps.value = s.contact_pref || "both"; ps.disabled = !can("set_contact_pref");
+      ps.addEventListener("change", () => edit({ action: "set_contact_pref", sub_id: s.id, pref: ps.value }));
+      pl.append(ps); head.append(pl);
+    }
     box.append(head);
     if (s.status === "do_not_use") box.append(el("div", "callout", "Marked Do Not Use in Notion. Never offered in “Pick a sub”."));
     const f = el("form", "sec"); f.append(el("h2", null, "Kinds of work"));
@@ -1957,6 +1990,111 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
   }
 
 
+
+  // ------------------------------------------------------------ send to sub
+  // Cole, Dec 2: line everything up for a crew visit, then send it in one go,
+  // by email and text: scope, dates, the price if we have it, paperwork we need.
+  // The header lights up when it is ready. Only the owner sends; nothing is sent
+  // on a practice job.
+  function readyHere(r) {
+    const job = findTask(r.id)[1], demo = !!(job && job.is_demo);
+    const s = liveSubs().find((x) => x.legal_name === r.sub);
+    const missing = [];
+    if (!r.sub) missing.push("a sub");
+    else if (!demo && s && !s.email && !s.phone) missing.push("their email or phone");
+    if (!(r.checklist || []).length) missing.push("a checklist");
+    return missing;
+  }
+  function sendCard(r) {
+    const key = r.id + "-send", missing = readyHere(r);
+    const box = el("div", "act send" + (openAct === key ? " open" : "") + (missing.length ? "" : " ready"));
+    const head = el("button"); head.type = "button";
+    const lbl = el("span", "lbl"); lbl.append(el("span", null, "Send to sub"),
+      el("small", null, missing.length ? "Still needs " + missing.join(" and ") : "Ready: scope, dates and price in one message"));
+    head.append(el("span", "light"), lbl, svg("chev"));
+    const body = el("div", "send-body"); body.hidden = openAct !== key;
+    box.append(head, body);
+    head.addEventListener("click", () => {
+      openAct = openAct === key ? null : key;
+      if (box.parentElement) box.parentElement.querySelectorAll(".act.open").forEach((o) => { if (o !== box) { o.classList.remove("open"); const of = o.querySelector("form"); if (of) of.hidden = true; } });
+      box.classList.toggle("open", openAct === key); body.hidden = openAct !== key;
+      if (!body.hidden) fillSend(body, r);
+    });
+    if (!body.hidden) fillSend(body, r);
+    return box;
+  }
+  async function fillSend(body, r) {
+    body.replaceChildren(el("p", "note", "Getting it ready…"));
+    let p;
+    try { p = await staffCall("coord-wo", "GET", "?prepare=" + encodeURIComponent(r.id)); }
+    catch (x) { body.replaceChildren(el("p", "note bad", x.message)); return; }
+    body.replaceChildren();
+    // the header light follows the full check, not the quick one
+    const card = body.parentElement, small = card && card.querySelector(".lbl small");
+    if (card) card.classList.toggle("ready", !!p.ready);
+    if (small) small.textContent = p.ready ? "Ready: scope, dates and price in one message"
+      : "Still needs: " + p.checks.filter((x) => x.block && !x.ok).map((x) => x.text).join("; ");
+    const ul = el("ul", "send-checks");
+    const NAMES = { sub: "Sub", contact: "Reach them at", scope: "Scope", dates: "Dates", price: "Price", paperwork: "Paperwork" };
+    p.checks.forEach((c) => {
+      const li = el("li", c.ok ? "ok" : c.block ? "bad" : "warn");
+      li.append(el("span", "dot"), el("b", null, NAMES[c.key] || c.key), el("span", null, c.key === "dates" ? datesText(c.text) : c.text));
+      ul.append(li);
+    });
+    body.append(ul);
+    if (p.demo) body.append(el("div", "demo-bar", "Practice job: Send does not reach anyone. You get the link to play the sub."));
+    const f = el("form", "send-form");
+    const price = el("input"); price.id = "send-price-" + r.id; price.inputMode = "decimal"; price.placeholder = "Leave blank to ask them";
+    if (p.price != null) price.value = p.price;
+    const lp = el("label", null, "Price for this visit ($)"); lp.append(price);
+    const terms = el("input"); terms.id = "send-terms-" + r.id; terms.placeholder = "Optional. They can fill it in"; if (p.terms) terms.value = p.terms;
+    const lt = el("label", null, "Payment terms"); lt.append(terms);
+    const pair = el("div", "pair"); pair.append(lp, lt); f.append(pair);
+    const chan = el("div", "send-chan"); const cb = {};
+    [["email", "Email", p.email_to], ["text", "Text", p.text_to]].forEach(([k, label, to]) => {
+      const l = el("label", "tick"); const i = el("input"); i.type = "checkbox"; i.id = "send-" + k + "-" + r.id;
+      i.checked = !!p.can[k]; i.disabled = !p.can[k]; cb[k] = i;
+      l.append(i, document.createTextNode(label + (p.can[k] ? (to ? " to " + to : "") : k === "text" ? (p.text_to ? " (they prefer email)" : " (no textable number)") : (p.email_to ? " (they prefer text)" : " (no email)"))));
+      chan.append(l);
+    });
+    f.append(chan);
+    if (p.quiet && p.can.text && !p.demo) f.append(el("p", "note", "Texts hold until 8am: " + p.quiet + " Untick text to send the email now."));
+    const prev = el("details", "send-prev"); prev.open = true;
+    const sum = el("summary", null, "What they'll get"); prev.append(sum);
+    const subj = el("div", "subj"), mail = el("pre", "mail"), txt = el("pre", "txt");
+    prev.append(el("small", null, "Email subject"), subj, el("small", null, "Email"), mail, el("small", null, "Text"), txt);
+    const paint = (d) => { subj.textContent = d.subject; mail.textContent = d.email; txt.textContent = d.text; };
+    paint(p.draft); f.append(prev);
+    let tmr;
+    const redraft = () => { clearTimeout(tmr); tmr = setTimeout(async () => {
+      try { const q = await staffCall("coord-wo", "GET", "?prepare=" + encodeURIComponent(r.id) + "&price=" + encodeURIComponent(price.value) + "&terms=" + encodeURIComponent(terms.value)); paint(q.draft); }
+      catch (x) { /* a half-typed price: keep the last preview */ } }, 400); };
+    price.addEventListener("input", redraft); terms.addEventListener("input", redraft);
+    const go = el("button", "btn primary block", p.demo ? "Send (practice)" : "Send to " + (r.sub || "sub")); go.type = "submit";
+    go.disabled = !p.ready || !p.may_send;
+    f.append(go);
+    if (!p.may_send) f.append(el("p", "note", "Cole sends work orders for now. Everything above is ready for him."));
+    else if (!p.ready) f.append(el("p", "note", "Fix the red items above first."));
+    f.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!cb.email.checked && !cb.text.checked) { toast("Tick email or text.", true); return; }
+      go.disabled = true; go.textContent = "Sending…";
+      try {
+        const out = await staffCall("coord-wo", "POST", "", { action: "send", task_id: r.id, price: price.value, terms: terms.value, email: cb.email.checked, text: cb.text.checked });
+        toast(out.summary);
+        if (p.demo && out.link) {        // keep the link on screen: this is where you play the sub
+          body.replaceChildren(el("p", "note", out.summary));
+          const a = el("a", "btn primary block", "Open the sub's page"); a.href = out.link; a.target = "_blank"; a.rel = "noopener";
+          const done = el("button", "btn block", "Done"); done.type = "button"; done.addEventListener("click", () => { openAct = null; load(); });
+          body.append(a, done); return;
+        }
+        openAct = null; await load();
+      } catch (x) { toast(x.message, true); go.disabled = false; go.textContent = p.demo ? "Send (practice)" : "Send to " + (r.sub || "sub"); }
+    });
+    body.append(f);
+  }
+  const datesText = (t) => String(t).replace(/(\d{4}-\d{2}-\d{2})/g, (m) => fmt(m));
+
   // ============================================================ work orders
   // A private link for one crew visit. Cole or a PM makes it and sends it
   // himself (copy the text); the sub's answer settles scope and booking.
@@ -1989,6 +2127,9 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
                  el("div", "m", "Dates offered: " + fmt(cur.start_on) + (cur.end_on && cur.end_on !== cur.start_on ? " to " + fmt(cur.end_on) : "") +
                    (cur.state === "counter" ? " · they proposed " + fmt(cur.answer_start) + (cur.answer_end !== cur.answer_start ? " to " + fmt(cur.answer_end) : "") : "") +
                    (cur.answered_by ? " · " + cur.answered_by : "") + (cur.answer_note ? " · “" + cur.answer_note + "”" : "")));
+        if (cur.sent_at) c.append(el("div", "m", "Sent " + fmt(String(cur.sent_at).slice(0, 10)) + " by " + (cur.sent_via || []).join(" and ")
+          + (cur.price_proposed ? " · our price $" + Number(cur.price_proposed).toLocaleString("en-US") : "")
+          + ((cur.paperwork_asked || []).length ? " · asked for " + cur.paperwork_asked.join(" and ") : "")));
         it.append(c); box.append(it);
         // the sub's price: proposed until the owner accepts it
         if (cur.price_offered || cur.quoted_already) {
@@ -2019,7 +2160,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
         row.append(b1, b2, b3); box.append(row);
         box.append(el("p", "note", "Nothing is sent for you. Send the message yourself; the sub's answer updates the scope and booking dots."));
       }
-      const mk = el("button", "btn block", cur ? "Make a new link (turns this one off)" : "Make a work order link"); mk.type = "button";
+      const mk = el("button", "btn block", cur ? "Make a new link only (turns this one off)" : "Make a link only (to send it yourself)"); mk.type = "button";
       mk.style.margin = "10px 14px"; mk.style.width = "calc(100% - 28px)";
       mk.addEventListener("click", async () => {
         try { toast((await staffCall("coord-wo", "POST", "", { action: "create", task_id: r.id })).summary); if (desk()) renderPanel(); else render(); }

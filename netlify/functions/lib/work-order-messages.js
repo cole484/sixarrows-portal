@@ -27,7 +27,7 @@ const COMPANY = 'Six Arrows Construction';
 //   2. The first message to a number carries opt-out wording. Twilio honours a
 //      STOP reply by itself, so repeating it on every follow-up only spends
 //      segments and reads as a mailshot.
-const OPT_OUT = 'Reply STOP to opt out.';
+export const OPT_OUT = 'Reply STOP to opt out.';
 
 // No em dashes anywhere is a rule about what Six Arrows sends, not about what
 // Six Arrows types, and the difference matters here: every one of these
@@ -35,7 +35,7 @@ const OPT_OUT = 'Reply STOP to opt out.';
 // first real draft came out as "Johnson — Build Timeline" in the subject line
 // of a message to a subcontractor. So the rule is enforced on the way out
 // rather than trusted to hold upstream.
-function clean(s) {
+export function clean(s) {
   return String(s ?? '')
     .replace(/\s*[—–]\s*/g, ', ')     // em and en dash
     .replace(/[‘’]/g, "'")            // smart quotes, which mangle in SMS

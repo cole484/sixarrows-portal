@@ -74,7 +74,7 @@ export const CAN = {
   pm: ['release_site', 'mark_started', 'mark_done', 'mark_called', 'mark_ordered', 'mark_received',
        'handoff', 'move_task', 'clear_pin', 'set_duration', 'assign_sub', 'mark_requested', 'mark_booked',
        'scope_sent', 'scope_accepted', 'mark_failed', 'punch',
-       'unmark_requested', 'unrelease_site', 'scope_unaccept'],
+       'unmark_requested', 'unrelease_site', 'scope_unaccept', 'set_contact_pref'],
   viewer: [],
 };
 export const may = (me, action) => !!me && (CAN[me.role] === '*' || (CAN[me.role] || []).includes(action));
