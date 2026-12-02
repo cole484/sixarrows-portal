@@ -294,6 +294,7 @@ body.desk .act > button { min-height: 42px }
 
 /* subs */
 .tgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px }
+.tsub { margin: 16px 0 2px; font: 600 13px var(--f-body); text-transform: uppercase; letter-spacing: .06em; color: var(--muted) }
 .tck { display: flex; gap: 9px; align-items: center; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); min-height: 44px; font-size: 14px; cursor: pointer }
 .tck input { width: 20px; height: 20px; accent-color: var(--sage); flex: none; margin: 0 }
 .tck:has(input:checked) { border-color: var(--sage); background: var(--sage-wash) }
@@ -1305,7 +1306,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
 
   function tradeGaps() {
     const have = new Set(liveSubs().filter((s) => s.status !== "do_not_use").flatMap((s) => s.trades || []));
-    const crew = new Set((RES.trades || []).map((t) => t.key));
+    const crew = new Set((RES.trades || []).filter((t) => t.is_crew !== false).map((t) => t.key));
     const need = {};
     jobs().forEach((j) => (j.board || []).forEach((r) => {
       if (r.type === "work" && r.trade && crew.has(r.trade) && !have.has(r.trade)) (need[r.trade] = need[r.trade] || []).push(r.name);
@@ -1405,14 +1406,16 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     if (s.status === "do_not_use") box.append(el("div", "callout", "Marked Do Not Use in Notion. Never offered in “Pick a sub”."));
     const f = el("form", "sec"); f.append(el("h2", null, "Kinds of work"));
     const grid = el("div", "tgrid"); const mine = new Set(s.trades || []);
+    const services = el("div", "tgrid");
     (RES.trades || []).forEach((t) => {
       const lab = el("label", "tck"); const cb = el("input"); cb.type = "checkbox"; cb.value = t.key; cb.checked = mine.has(t.key);
-      lab.append(cb, document.createTextNode(t.name)); grid.append(lab);
+      lab.append(cb, document.createTextNode(t.name)); (t.is_crew === false ? services : grid).append(lab);
     });
     f.append(grid);
+    if (services.childNodes.length) f.append(el("h3", "tsub", "Services"), el("p", "note", "Not crews: they never get a crew visit on the schedule."), services);
     const save = el("button", "btn primary block", "Save"); save.type = "submit"; save.style.marginTop = "12px"; f.append(save);
-    f.addEventListener("submit", (e) => { e.preventDefault(); edit({ action: "set_trades", sub_id: s.id, trades: [...grid.querySelectorAll("input:checked")].map((x) => x.value) }); });
-    if (!can("set_trades")) { save.remove(); grid.querySelectorAll("input").forEach((x) => { x.disabled = true; }); }
+    f.addEventListener("submit", (e) => { e.preventDefault(); edit({ action: "set_trades", sub_id: s.id, trades: [...f.querySelectorAll(".tgrid input:checked")].map((x) => x.value) }); });
+    if (!can("set_trades")) { save.remove(); f.querySelectorAll(".tgrid input").forEach((x) => { x.disabled = true; }); }
     box.append(f);
     const n = el("section", "sec"); n.append(el("h2", null, "Notion says"));
     n.append((s.notion_trades || []).length ? chips(s.notion_trades, "muted") : el("p", "note", "Nothing in Notion's Trade field."));
@@ -2069,7 +2072,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
       const room = Object.assign(el("input"), { type: "text", id: "p-room", placeholder: "Room (Kitchen, Primary bath…)" });
       const desc = Object.assign(el("input"), { type: "text", id: "p-desc", placeholder: "What needs fixing" });
       const tr = el("select"); tr.id = "p-trade"; const t0 = el("option", null, "Trade…"); t0.value = ""; tr.append(t0);
-      (RES.trades || []).forEach((t) => { const o = el("option", null, t.name); o.value = t.key; tr.append(o); });
+      (RES.trades || []).filter((t) => t.is_crew !== false).forEach((t) => { const o = el("option", null, t.name); o.value = t.key; tr.append(o); });
       const go = el("button", "btn primary", "Add"); go.type = "submit";
       f.append(room, desc, tr, go);
       f.addEventListener("submit", async (e) => { e.preventDefault();

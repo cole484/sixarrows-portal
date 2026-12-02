@@ -37,7 +37,11 @@ export const handler = async (event) => {
          from coord.subcontractors s left join coord.sub_trades t on t.sub_id = s.id
         where s.legal_name <> '(unnamed)'
         group by s.id order by s.legal_name`);
-    const trades = await pool.query(`select key, name from coord.trades where is_crew order by name`);
+    // crews, then services (design, engineering, dumpsters, movers): tickable on the
+    // Subs screen, never a crew visit. Planning, inspections and "other" are not anyone's trade.
+    const trades = await pool.query(`select key, name, is_crew from coord.trades
+                                      where is_crew or key not in ('planning', 'inspection', 'other', 'appliances')
+                                      order by not is_crew, name`);
     return json(200, {
       me: { name: me.name, role: me.role, master: !!me.master, can: CAN[me.role] },
       subs: subs.rows, trades: trades.rows,
