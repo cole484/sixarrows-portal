@@ -179,6 +179,19 @@ svg { max-width: 24px; max-height: 24px }
 .lu-step .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px }
 .lu-step input:not([type=checkbox]) { width: 100%; min-width: 0; min-height: 44px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg) }
 .lu-step input[type=date] { -webkit-appearance: none; appearance: none; display: block; height: 44px; text-align: left }
+.lu-test, .lu-again { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; background: var(--bg); display: grid; gap: 8px }
+.lu-test summary, .lu-again summary { font-size: 14px; font-weight: 600; cursor: pointer }
+.lu-test .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px } .lu-test label { display: grid; gap: 4px; font-size: 13px; color: var(--muted) }
+.lu-test input { width: 100%; min-width: 0; min-height: 44px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface) }
+.lu-again[open] { gap: 12px }
+.replies .reply-list { display: grid; gap: 10px }
+.reply { border: 1px solid var(--warn); border-radius: 14px; background: var(--surface); padding: 12px 14px; display: grid; gap: 8px }
+.reply.test { border-style: dashed }
+.reply .rt { display: flex; gap: 8px; align-items: center; font-size: 16px }
+.reply .tag { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; padding: 2px 6px; border-radius: 6px; background: var(--sunk) }
+.reply dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; font-size: 14px } .reply dt { color: var(--muted) } .reply dd { margin: 0; overflow-wrap: anywhere }
+.reply .linkish { background: none; border: 0; padding: 0; text-align: left; color: var(--sage); font-weight: 600; font-size: 14px }
+.reply .row { display: flex; gap: 8px } .reply .row .btn { flex: 1 }
 .lineup .send-form { border-top: 1px solid var(--line); padding-top: 10px }
 .gatelist .item.jump { cursor: pointer } .gatelist .item .go { font-size: 13px; font-weight: 600; color: var(--sage); margin-top: 2px }
 .act.send > button { justify-content: flex-start; gap: 12px; padding: 10px 14px }
@@ -579,7 +592,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     const body = await r.json().catch(() => ({}));
     if (!r.ok) return renderError(body.error || "The coordinator returned an error.");
     if (!body.snapshot) return renderError("The coordinator hasn't run yet. It runs every weekday morning.");
-    RES = body; prepCache = {};
+    RES = body; prepCache = {}; repliesP = null;
     const jobs = body.snapshot.jobs.map((j) => slug(j.job));
     if (!jobs.includes(jobKey)) jobKey = jobs[0];
     render();
@@ -844,7 +857,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
                el("span", null, "Finish " + fmtY(j.finish)));
       sum.append(s);
     });
-    wrap.append(sum);
+    wrap.append(sum, repliesBox());
     jobs().forEach((j) => { const a = sinceBox(j), b = weatherBox(j); if (a) wrap.append(a); if (b) wrap.append(b); });
     const g = todayGroups();
     const sections = [["Release the site", g.releases], ["Book a sub", g.bookings], ["Orders to place", g.orders], ["Calls to make", g.calls], ["Client decisions", g.decisions], ["Requests", g.requests]];
@@ -1002,6 +1015,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
       (r.issues || []).forEach((x) => { const it = el("div", "item"); const c = el("div", "main"); c.append(el("div", "t", "Schedule"), el("div", "m", x)); it.append(el("span", "dot red"), c); list.append(it); });
       sec.append(list); s.append(sec);
     }
+    s.append(repliesBox(r.id));
     if (lineUpApplies(r)) s.append(lineUp(r));
 
     // facts
@@ -1355,7 +1369,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     const acct = el("section", "sec"); acct.append(el("h2", null, "You"));
     acct.append(el("p", "note", "Signed in as " + (me.name || "?") + " (" + ({ owner: "owner", pm: "PM", viewer: "view only" }[me.role] || me.role) + ")" +
       (me.master ? " with the master passcode." : ".")));
-    if (!me.master) acct.append(myPasscodeForm());
+    if (!me.master) acct.append(myPhoneForm(), myPasscodeForm());
     const out = el("button", "btn block", "Sign out on this device"); out.type = "button";
     out.addEventListener("click", () => { forget(); RES = null; renderLogin(); }); acct.append(out);
     wrap.append(acct);
@@ -1578,6 +1592,22 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
       catch (x) { toast(x.message, true); }
     });
     add.append(f); wrap.append(add);
+  }
+
+  function myPhoneForm() {
+    const f = el("form", "act"); const head = el("button"); head.type = "button"; head.append(el("span", null, "My mobile number" + (RES.me.phone ? ": " + RES.me.phone : "")), svg("chev"));
+    const body = el("div"); body.hidden = true; body.style.cssText = "display:grid;gap:10px;padding:0 14px 14px";
+    const ph = Object.assign(el("input"), { type: "tel", id: "my-phone", autocomplete: "tel", value: RES.me.phone || "" });
+    const l1 = el("label", null, "For test texts and \"a sub replied\" alerts"); l1.append(ph);
+    const go = el("button", "btn primary block", "Save"); go.type = "submit";
+    body.append(l1, go); f.append(head, body);
+    head.addEventListener("click", () => { body.hidden = !body.hidden; f.classList.toggle("open", !body.hidden); });
+    f.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try { await people("POST", { action: "my_phone", phone: ph.value }); toast("Saved"); await load(); }
+      catch (x) { toast(x.message, true); }
+    });
+    return f;
   }
 
   function myPasscodeForm() {
@@ -2022,6 +2052,60 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
 
 
 
+  // ------------------------------------------------------------ replies to approve
+  // Cole, Dec 6: the sub's answer comes back here and waits for Cole or a PM.
+  // Approving books it on the dates in the reply and the schedule moves to fit.
+  const fmtMoney = (n) => "$" + Number(n).toLocaleString("en-US", { minimumFractionDigits: Number(n) % 1 ? 2 : 0, maximumFractionDigits: 2 });
+  let repliesP = null;
+  const pendingReplies = () => repliesP || (repliesP = staffCall("coord-wo", "GET", "?pending=1").catch((e) => { repliesP = null; throw e; }));
+  function repliesBox(taskId) {
+    const sec = el("section", "sec replies"); sec.hidden = true;
+    if (!can("scope_sent")) return sec;
+    pendingReplies().then((d) => {
+      const rs = d.replies.filter((x) => !taskId || x.task_id === taskId);
+      if (!rs.length) return;
+      sec.hidden = false;
+      const h = el("h2", null, "Replies to approve"); h.append(el("small", null, String(rs.length))); sec.append(h);
+      const list = el("div", "reply-list"); rs.forEach((w) => list.append(replyCard(w, d, !taskId))); sec.append(list);
+    }).catch(() => {});
+    return sec;
+  }
+  function replyCard(w, d, showTask) {
+    const c = el("div", "reply" + (w.is_test || w.is_demo ? " test" : ""));
+    const when = (a, b) => fmt(a) + (b && b !== a ? " to " + fmt(b) : "");
+    const t = el("div", "rt");
+    if (w.is_test || w.is_demo) t.append(el("span", "tag", w.is_test ? "Test" : "Practice"));
+    t.append(el("b", null, (w.sub || "Sub") + (w.state === "accepted" ? " accepted" : " proposed other dates")));
+    c.append(t);
+    if (showTask) { const a = el("button", "linkish", w.task + " · " + short(w.job)); a.type = "button"; a.addEventListener("click", () => openTask(w.task_id)); c.append(a); }
+    const dl = el("dl");
+    const row = (k, v) => dl.append(el("dt", null, k), el("dd", null, v));
+    row("Dates", when(w.answer_start, w.answer_end) + (w.state === "counter" ? " (we asked " + when(w.start_on, w.end_on) + ")" : ""));
+    const same = w.price_offered != null && w.price_proposed != null && Math.abs(Number(w.price_offered) - Number(w.price_proposed)) < 0.005;
+    row("Price", w.price_offered != null ? fmtMoney(w.price_offered) + (same ? ", the price we sent" : w.price_proposed != null ? ", we sent " + fmtMoney(w.price_proposed) : "")
+      : w.quoted_already ? "Per the quote they sent" : "None given");
+    row("Terms", w.terms_offered || "None given");
+    if (w.answer_note) row("Note", "“" + w.answer_note + "”");
+    row("From", (w.answered_by || "") + " · " + fmt(String(w.answered_at).slice(0, 10)));
+    c.append(dl);
+    if (!d.may_review) { c.append(el("p", "note", "Cole or a PM approves this.")); return c; }
+    if (w.price_offered != null && !same && !d.may_price && !w.is_test) { c.append(el("p", "note", "Their price is not the one we sent, so Cole approves it.")); return c; }
+    const tl = el("label", "tick"); const tick = el("input"); tick.type = "checkbox"; tick.checked = true; tick.id = "tell-" + w.id;
+    tl.append(tick, document.createTextNode(w.is_test || w.is_demo ? "Send the “you're booked” message (it comes to you)" : "Tell " + (w.sub || "them") + " they're booked"));
+    const ok = el("button", "btn primary", w.is_test ? "Approve (test)" : "Approve and book"); ok.type = "button";
+    const no = el("button", "btn", "Decline"); no.type = "button";
+    const act = async (decision) => {
+      if (decision === "decline" && !confirm("Decline this reply? Nothing is sent to the sub; you call them.")) return;
+      ok.disabled = no.disabled = true;
+      try { const out = await staffCall("coord-wo", "POST", "", { action: "review", id: w.id, decision, tell_sub: tick.checked });
+            toast(out.summary, (out.errors || []).length > 0); repliesP = null; prepCache = {}; await load(); }
+      catch (x) { toast(x.message, true); ok.disabled = no.disabled = false; }
+    };
+    ok.addEventListener("click", () => act("approve")); no.addEventListener("click", () => act("decline"));
+    const r = el("div", "row"); r.append(ok, no);
+    c.append(tl, r, el("p", "note", w.is_test ? "A test: approving changes nothing on the schedule." : "Approving puts these dates on the schedule. Everything after it moves to fit."));
+    return c;
+  }
   // ------------------------------------------------------------ send to sub
   // Cole, Dec 2 and Dec 6: line a crew visit up on one screen, then send it in
   // one go. Scope (the checklist, reviewed and approved here), the price (from
@@ -2130,19 +2214,49 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
       chan.append(l);
     });
     f.append(chan);
-    if (p.quiet && p.can.text && !p.demo) f.append(el("p", "note", "Texts hold until 8am: " + p.quiet + " Untick text to send the email now."));
+    if (p.quiet && p.can.text) f.append(el("p", "note", "Texts hold until 8am: " + p.quiet + " Untick text to send the email now."));
+    // a test to yourself (Cole, Dec 6): the exact message, marked TEST, with a
+    // working link. On the practice job every send comes to you.
+    let tt = {}; try { tt = JSON.parse(localStorage.getItem("sa-coord-testto") || "{}"); } catch (e) { /* private mode */ }
+    const tbox = el("details", "lu-test"); tbox.open = !!p.demo;
+    tbox.append(el("summary", null, p.demo ? "Practice sends come to you" : "Send a test to yourself first"));
+    const te = el("input"); te.type = "email"; te.id = "test-email-" + r.id; te.autocomplete = "email"; te.value = tt.email || p.test_email || "";
+    const tp = el("input"); tp.type = "tel"; tp.id = "test-phone-" + r.id; tp.autocomplete = "tel"; tp.placeholder = "270 555 1234"; tp.value = tt.phone || p.test_phone || "";
+    const le = el("label", null, "Your email"); le.append(te); const lph = el("label", null, "Your mobile"); lph.append(tp);
+    const tpair = el("div", "pair"); tpair.append(le, lph); tbox.append(tpair);
+    tbox.append(el("p", "note", "It arrives marked TEST with a working link. Answer it as the sub: the reply comes back here for approval"
+      + (p.demo ? " and moves the practice schedule." : " and changes nothing.")));
+    const tgo = el("button", "btn block", "Send a test to me"); tgo.type = "button";
+    if (!p.demo) tbox.append(tgo);
+    const keepTo = () => { try { localStorage.setItem("sa-coord-testto", JSON.stringify({ email: te.value.trim(), phone: tp.value.trim() })); } catch (e) { /* fine */ } };
+    const showLink = (out) => {
+      const a = el("a", "btn block", "Open the link (play the sub)"); a.href = out.link; a.target = "_blank"; a.rel = "noopener";
+      tbox.append(a);
+    };
+    tgo.addEventListener("click", async () => {
+      if (!te.value.trim() && !tp.value.trim()) { toast("Enter your email or mobile.", true); return; }
+      tgo.disabled = true; tgo.textContent = "Sending the test…"; keepTo();
+      try {
+        const out = await staffCall("coord-wo", "POST", "", { action: "send", test: true, task_id: r.id, price: price.value, terms: terms.value,
+          start: ds.value, end: de.value, email: !!te.value.trim(), text: !!tp.value.trim(), test_email: te.value.trim(), test_phone: tp.value.trim() });
+        toast(out.summary, (out.errors || []).length > 0); showLink(out);
+      } catch (x) { toast(x.message, true); }
+      tgo.disabled = false; tgo.textContent = "Send a test to me";
+    });
+    f.append(tbox);
     const prev = el("details", "send-prev");
     prev.append(el("summary", null, "What they'll get"));
     const subj = el("div", "subj"), mail = el("pre", "mail"), txt = el("pre", "txt");
     prev.append(el("small", null, "Email subject"), subj, el("small", null, "Email"), mail, el("small", null, "Text"), txt);
     const paint = (d) => { subj.textContent = d.subject; mail.textContent = d.email; txt.textContent = d.text; };
     paint(p.draft); f.append(prev);
-    const go = el("button", "btn primary block", p.demo ? "Send (practice)" : "Send to " + (r.sub || "sub")); go.type = "submit";
+    const go = el("button", "btn primary block", p.demo ? "Send (practice, to you)" : "Send to " + (r.sub || "sub")); go.type = "submit";
     const why = el("p", "note");
     const refresh = () => {
       const pv = Number(String(price.value).replace(/[$,\s]/g, ""));
       setLight(pv); const b = blocking(pv);
       go.disabled = !!b.length || !p.may_send;
+      tgo.disabled = !p.may_send || b.some((x) => x.key !== "contact");
       why.textContent = !p.may_send ? "Cole sends work orders for now. Everything above is ready for him." : b.length ? "Finish the steps above first." : "";
     };
     let tmr;
@@ -2155,22 +2269,32 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     f.addEventListener("submit", async (e) => {
       e.preventDefault();
       if (!cb.email.checked && !cb.text.checked) { toast("Tick email or text.", true); return; }
+      if (p.demo && !te.value.trim() && !tp.value.trim()) { toast("Enter your email or mobile: practice sends come to you.", true); tbox.open = true; te.focus(); return; }
       if (!p.demo && !confirm("Send this work order to " + r.sub + " now?")) return;
+      if (p.demo) keepTo();
       go.disabled = true; go.textContent = "Sending…";
       try {
         const out = await staffCall("coord-wo", "POST", "", { action: "send", task_id: r.id, price: price.value, terms: terms.value,
-          start: ds.value, end: de.value, email: cb.email.checked, text: cb.text.checked });
-        toast(out.summary); prepCache = {};
+          start: ds.value, end: de.value, email: cb.email.checked, text: cb.text.checked,
+          test_email: p.demo ? te.value.trim() : undefined, test_phone: p.demo ? tp.value.trim() : undefined });
+        toast(out.summary, (out.errors || []).length > 0); prepCache = {};
         if (p.demo && out.link) {          // keep the link on screen: this is where you play the sub
           body.replaceChildren(el("p", "note", out.summary));
-          const a = el("a", "btn primary block", "Open the sub's page"); a.href = out.link; a.target = "_blank"; a.rel = "noopener";
+          const a = el("a", "btn primary block", "Open the link (play the sub)"); a.href = out.link; a.target = "_blank"; a.rel = "noopener";
           const done = el("button", "btn block", "Done"); done.type = "button"; done.addEventListener("click", () => load());
           body.append(a, done); return;
         }
         await load();
-      } catch (x) { toast(x.message, true); go.disabled = false; go.textContent = p.demo ? "Send (practice)" : "Send to " + (r.sub || "sub"); }
+      } catch (x) { toast(x.message, true); go.disabled = false; go.textContent = p.demo ? "Send (practice, to you)" : "Send to " + (r.sub || "sub"); }
     });
     body.append(f);
+    if (p.outstanding) {
+      const o = p.outstanding, more = el("details", "lu-again");
+      more.append(el("summary", null, "Change it and send again"), ...Array.from(body.childNodes));
+      const st = { open: "not opened yet", opened: "opened, no answer yet", accepted: "they accepted: approve it above", counter: "they proposed other dates: approve it above" }[o.state] || o.state;
+      body.replaceChildren(el("p", "lu-m", "Sent " + fmt(String(o.sent_at || o.created_at).slice(0, 10)) + (o.sent_via ? " by " + o.sent_via.join(" and ") : "") + ": " + st + "."), more);
+      sec.classList.add("ready"); sm.textContent = "Sent";
+    }
   }
   const lineUpApplies = (r) => r.type === "work" && !r.in_progress && can("scope_sent")
     && !(r.gates && r.gates.booking && r.gates.booking.state === "green");
@@ -2199,11 +2323,12 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     box.append(el("div", "item", "Loading…"));
     staffCall("coord-wo", "GET", "?task=" + encodeURIComponent(r.id)).then(({ work_orders: wos }) => {
       box.replaceChildren();
-      const cur = wos.find((w) => w.state !== "revoked");
+      const cur = wos.find((w) => w.state !== "revoked" && !w.is_test);
       if (cur) {
         const link = location.origin + "/coord-wo.html?t=" + cur.token;
         const it = el("div", "item"); const c = el("div", "main");
-        c.append(el("div", "t", WO_STATE[cur.state] || cur.state),
+        c.append(el("div", "t", (WO_STATE[cur.state] || cur.state) + (["accepted", "counter"].includes(cur.state) ? (cur.review_decision === "approved" ? ", booked by " + cur.reviewed_by
+                   : cur.review_decision === "declined" ? ", declined by " + cur.reviewed_by : ", waiting for approval") : "")),
                  el("div", "m", "Dates offered: " + fmt(cur.start_on) + (cur.end_on && cur.end_on !== cur.start_on ? " to " + fmt(cur.end_on) : "") +
                    (cur.state === "counter" ? " · they proposed " + fmt(cur.answer_start) + (cur.answer_end !== cur.answer_start ? " to " + fmt(cur.answer_end) : "") : "") +
                    (cur.answered_by ? " · " + cur.answered_by : "") + (cur.answer_note ? " · “" + cur.answer_note + "”" : "")));
@@ -2519,7 +2644,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     wrap.append(head);
     const js = el("div", "d-jobs");
     jobs().forEach((j) => { const row = el("div", "d-job"); const a = el("a"); a.href = "#job-" + slug(j.job); a.append(el("b", null, short(j.job)), el("span", null, "Open the board →")); row.append(a, jobStats(j)); js.append(row); });
-    wrap.append(js);
+    wrap.append(js, repliesBox());
     const extra = el("div", "d-groups");
     jobs().forEach((j) => { const a = sinceBox(j), b = weatherBox(j); if (a) extra.append(a); if (b) extra.append(b); });
     if (extra.childNodes.length) wrap.append(extra);

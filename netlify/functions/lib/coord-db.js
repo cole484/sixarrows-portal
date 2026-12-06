@@ -75,7 +75,8 @@ export const CAN = {
        'handoff', 'move_task', 'clear_pin', 'set_duration', 'assign_sub', 'mark_requested', 'mark_booked',
        'scope_sent', 'scope_accepted', 'mark_failed', 'punch',
        'unmark_requested', 'unrelease_site', 'scope_unaccept', 'set_contact_pref',
-       'scope_item_add', 'scope_item_edit', 'scope_item_remove', 'scope_notes', 'scope_approve'],
+       'scope_item_add', 'scope_item_edit', 'scope_item_remove', 'scope_notes', 'scope_approve',
+       'approve_wo_reply'],
   viewer: [],
 };
 export const may = (me, action) => !!me && (CAN[me.role] === '*' || (CAN[me.role] || []).includes(action));
@@ -125,9 +126,9 @@ export async function who(event) {
     let p; try { p = JSON.parse(Buffer.from(body, 'base64url').toString()); } catch { return null; }
     if (!p.exp || p.exp < Date.now()) return null;
     if (!p.pid) return p.role === 'owner' ? { id: null, name: p.name || 'Owner', role: 'owner', master: true } : null;
-    const r = await db().query('select id, name, email, role, active from coord.people where id = $1', [p.pid]);
+    const r = await db().query('select id, name, email, phone, role, active from coord.people where id = $1', [p.pid]);
     const person = r.rows[0];
-    return person && person.active ? { id: person.id, name: person.name, email: person.email, role: person.role } : null;
+    return person && person.active ? { id: person.id, name: person.name, email: person.email, phone: person.phone, role: person.role } : null;
   }
   return masterPasscode(got) ? { id: null, name: 'Cole', role: 'owner', master: true } : null;
 }

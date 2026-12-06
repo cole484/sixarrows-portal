@@ -36,6 +36,14 @@ export const handler = async (event) => {
       await log('passcode_changed', 'Changed their own passcode', me.id);
       return json(200, { ok: true, summary: 'Passcode changed' });
     }
+    if (b.action === 'my_phone') {
+      need(me.id, 'Signed in with the master passcode: add yourself on the People screen to keep a mobile number');
+      const digits = String(b.phone || '').replace(/\D/g, '');
+      need(!digits || digits.length === 10 || (digits.length === 11 && digits[0] === '1'), 'A mobile number is 10 digits');
+      await db().query('update coord.people set phone = $2, updated_at = now() where id = $1', [me.id, digits ? '+1' + digits.slice(-10) : null]);
+      await log('phone_changed', 'Changed their mobile number', me.id);
+      return json(200, { ok: true, summary: 'Saved' });
+    }
     need(me.role === 'owner', 'Only the owner manages people');
     if (b.action === 'add') {
       need(String(b.name || '').trim(), 'Enter a name');

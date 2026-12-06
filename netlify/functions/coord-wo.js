@@ -6,20 +6,28 @@
 //     POST {action: 'create', task_id}        a new link (any earlier open one is revoked)
 //     POST {action: 'revoke', id}
 //     GET  ?prepare=<task>                   is it ready to send, and the exact email and text
-//     POST {action: 'send', task_id, price?, terms?, email, text}
-//                                             owner only: makes the link and sends it
-//                                             (a practice job never sends)
+//     POST {action: 'send', task_id, price?, terms?, start?, end?, email, text, test?, test_email?, test_phone?}
+//                                             owner only: makes the link and sends it. A test
+//                                             (and anything on the practice job) goes to the
+//                                             person sending, at test_email / test_phone.
+//     GET  ?pending=1                         replies waiting for approval
+//     POST {action: 'review', id, decision: 'approve' | 'decline', tell_sub?, note?}
+//                                             owner or PM. Approving books the visit on the
+//                                             dates in the reply, accepts the price, and
+//                                             (tell_sub) sends "you're booked". A price that
+//                                             differs from the one we sent needs the owner.
 //   The sub (the link is the key, no sign-in):
 //     GET  ?t=<token>                         what they see; the first look is recorded
 //     POST {t, answer: 'accept' | 'counter', start?, end?, note?, name, price?, terms?, quoted?}
-// Accepting acknowledges the scope and confirms the booking for the dates
-// offered. Proposing other dates records a request for those dates instead.
-// Either way the sub gives a price (or says a quote is already with us). The
-// price is filed as PROPOSED on the task's budget line: it counts toward the
-// money gate only once Cole accepts it, here or on the Budget screen.
+// Cole, Dec 6: a sub's answer never touches the schedule by itself. It is held
+// for Cole or a PM, who is told it came in. Accepting acknowledges the scope
+// (that is the sub's own statement); the booking, the dates on the schedule and
+// the price wait for the approval. The price is filed as PROPOSED on the task's
+// budget line until then. A test work order records the answer and nothing else.
 import { randomBytes } from 'node:crypto';
 import { db, tx, json, who, may } from './lib/coord-db.js';
-import { buildMessages, paperworkAsks, jobLabel } from './lib/coord-wo-send.js';
+import { buildMessages, paperworkAsks, jobLabel, markTest, buildBooked, buildReplyNote } from './lib/coord-wo-send.js';
+import { dispatchRecalc } from './lib/coord-dispatch.js';
 import { sendGmail, gmailConfigured, senderAddress } from './lib/gmail.js';
 import { sendSms, smsConfigured, quietHoursHold, toE164 } from './lib/sms.js';
 
@@ -111,6 +119,7 @@ async function forSub(token) {
   const r = await db().query(
     `select w.id, w.state, w.scope_text, w.start_on::text, w.end_on::text, w.answer_start::text, w.answer_end::text, w.answered_at,
             w.price_offered, w.terms_offered, w.quoted_already, w.price_proposed, w.terms_proposed, w.paperwork_asked, w.sent_by,
+            w.is_test, w.review_decision,
             (select sp.included from coord.scope_packages sp where sp.task_id = w.task_id and sp.state <> 'superseded' order by sp.version desc limit 1) as notes,
             (select sp.exclusions from coord.scope_packages sp where sp.task_id = w.task_id and sp.state <> 'superseded' order by sp.version desc limit 1) as exclusions,
             t.name as task, t.trade_key as trade, j.name as job, j.address, j.location, s.legal_name as sub
@@ -138,7 +147,7 @@ export const handler = async (event) => {
                            answer_start: wo.answer_start, answer_end: wo.answer_end,
                            price: wo.price_offered, terms: wo.terms_offered, quoted: wo.quoted_already,
                            our_price: wo.price_proposed, our_terms: wo.terms_proposed, paperwork: wo.paperwork_asked || [],
-                           notes: wo.notes, exclusions: wo.exclusions });
+                           notes: wo.notes, exclusions: wo.exclusions, test: wo.is_test, booked: wo.review_decision === 'approved' });
       }
       need(['accept', 'counter'].includes(b.answer), 'Choose accept or propose other dates');
       need(!['accepted'].includes(wo.state), 'Already accepted. Thank you.');
@@ -150,56 +159,50 @@ export const handler = async (event) => {
       need(!(price > 99999999), 'That price is too large');
       const terms = String(b.terms || '').trim().slice(0, 300) || null;
       need(quoted || terms || wo.terms_proposed, 'Please say how you will bill for it (payment terms)');
+      need(wo.review_decision !== 'approved', 'Six Arrows already confirmed this booking. Call us if something changed.');
+      if (b.answer === 'counter') need(DATE.test(b.start || ''), 'Pick the start date you can do');
       const out = await tx(async (c) => {
-        const w = (await c.query('select id, job_id, task_id, sub_id, start_on, end_on, scope_text from coord.work_orders where id = $1', [wo.id])).rows[0];
-        // the price: proposed only, on the visit's budget line, replacing an earlier
-        // price from a work order for the same visit that nobody has accepted yet
+        const w = (await c.query('select id, job_id, task_id, sub_id, start_on::text, end_on::text, scope_text, is_test from coord.work_orders where id = $1', [wo.id])).rows[0];
+        const aStart = b.answer === 'accept' ? w.start_on : b.start;
+        const aEnd = b.answer === 'accept' ? w.end_on : (DATE.test(b.end || '') ? b.end : b.start);
+        if (b.answer === 'accept') need(w.start_on, 'No dates were offered; please propose dates');
+        // the price: always PROPOSED until Cole or a PM approves the reply,
+        // replacing an earlier unapproved price from a work order for this visit
         let cid = null;
-        if (price > 0) {
+        const agreed = price > 0 && wo.price_proposed != null && Math.abs(Number(wo.price_proposed) - price) < 0.005;
+        if (price > 0 && !w.is_test) {
           await c.query(`update coord.commitments set status = 'void' where task_id = $1 and status = 'proposed' and note like 'From the work order%'`, [w.task_id]);
-          // the same price we sent them is agreement on both sides: accepted.
-          // Anything else is their offer, and waits for Cole.
-          const agreed = wo.price_proposed != null && Math.abs(Number(wo.price_proposed) - price) < 0.005;
-          if (agreed) {
-            const ln = (await c.query('select budget_line_id from coord.tasks where id = $1', [w.task_id])).rows[0].budget_line_id;
-            if (ln) await c.query(`update coord.commitments set status = 'superseded' where budget_line_id = $1 and status = 'accepted'`, [ln]);
-            else await c.query(`update coord.commitments set status = 'superseded' where task_id = $1 and status = 'accepted'`, [w.task_id]);
-          }
-          cid = (await c.query(`insert into coord.commitments (job_id, task_id, sub_id, budget_line_id, amount, payment_terms, status, vendor, note, accepted_by, accepted_at)
-                                select $1, t.id, $3, t.budget_line_id, $4, $5, $7, s.legal_name, $6, $8, case when $7 = 'accepted' then now() end
+          cid = (await c.query(`insert into coord.commitments (job_id, task_id, sub_id, budget_line_id, amount, payment_terms, status, vendor, note)
+                                select $1, t.id, $3, t.budget_line_id, $4, $5, 'proposed', s.legal_name, $6
                                   from coord.tasks t left join coord.subcontractors s on s.id = $3 where t.id = $2 returning id`,
                                [w.job_id, w.task_id, w.sub_id, price, terms || wo.terms_proposed || null,
-                                (agreed ? 'From the work order: our price, confirmed by ' : 'From the work order, by ') + name,
-                                agreed ? 'accepted' : 'proposed', agreed ? `${wo.sent_by || 'Six Arrows'} (sent), confirmed by ${name}` : null])).rows[0].id;
+                                (agreed ? 'From the work order: our price, confirmed by ' : 'From the work order, by ') + name])).rows[0].id;
         }
-        await c.query(`update coord.work_orders set price_offered = $2, terms_offered = $3, quoted_already = $4, commitment_id = coalesce($5, commitment_id) where id = $1`,
-                      [w.id, price > 0 ? price : null, terms, quoted && !(price > 0), cid]);
-        if (b.answer === 'accept') {
-          need(w.start_on, 'No dates were offered; please propose dates');
-          const cur = (await c.query(`select id, version, state from coord.scope_packages where task_id = $1 and state <> 'superseded' order by version desc limit 1`, [w.task_id])).rows[0];
-          if (cur && cur.state !== 'acknowledged') await c.query(`update coord.scope_packages set state = 'acknowledged', acknowledged_at = now() where id = $1`, [cur.id]);
-          else if (!cur) await c.query(`insert into coord.scope_packages (task_id, version, state, definition_of_done, issued_to_sub_id, issued_at, acknowledged_at)
-                                        values ($1, 1, 'acknowledged', $2, $3, now(), now())`, [w.task_id, w.scope_text, w.sub_id]);
-          await c.query(`insert into coord.bookings (task_id, sub_id, state, confirmed_start, confirmed_end, confirmed_at, notes)
-                         values ($1, $2, 'confirmed', $3, $4, now(), $5)`, [w.task_id, w.sub_id, w.start_on, w.end_on, 'Work order accepted by ' + name]);
-          await c.query(`update coord.tasks set confirmed_start = $2, confirmed_end = $3,
-                           board_fields = (select array(select distinct x from unnest(board_fields || array['confirmed_start','confirmed_end']) x)) where id = $1`,
-                        [w.task_id, w.start_on, w.end_on]);
-          await c.query(`update coord.work_orders set state = 'accepted', answered_at = now(), answered_by = $2, answer_note = $3 where id = $1`, [w.id, name, note]);
-        } else {
-          need(DATE.test(b.start || ''), 'Pick the start date you can do');
-          const end = DATE.test(b.end || '') ? b.end : b.start;
-          await c.query(`insert into coord.bookings (task_id, sub_id, state, requested_at, requested_start, requested_end, notes)
-                         values ($1, $2, 'requested', now(), $3, $4, $5)`, [w.task_id, w.sub_id, b.start, end, 'Sub proposed other dates: ' + name]);
-          await c.query(`update coord.work_orders set state = 'counter', answered_at = now(), answered_by = $2, answer_start = $3, answer_end = $4, answer_note = $5
-                         where id = $1`, [w.id, name, b.start, end, note]);
+        await c.query(`update coord.work_orders set state = $2, answered_at = now(), answered_by = $3, answer_start = $4, answer_end = $5, answer_note = $6,
+                         price_offered = $7, terms_offered = $8, quoted_already = $9, commitment_id = coalesce($10, commitment_id),
+                         reviewed_at = null, reviewed_by = null, review_decision = null where id = $1`,
+                      [w.id, b.answer === 'accept' ? 'accepted' : 'counter', name, aStart, aEnd, note,
+                       price > 0 ? price : null, terms || (price > 0 ? wo.terms_proposed : null), quoted && !(price > 0), cid]);
+        if (!w.is_test) {
+          if (b.answer === 'accept') {
+            const cur = (await c.query(`select id, state from coord.scope_packages where task_id = $1 and state <> 'superseded' order by version desc limit 1`, [w.task_id])).rows[0];
+            if (cur && cur.state !== 'acknowledged') await c.query(`update coord.scope_packages set state = 'acknowledged', acknowledged_at = now() where id = $1`, [cur.id]);
+            else if (!cur) await c.query(`insert into coord.scope_packages (task_id, version, state, definition_of_done, issued_to_sub_id, issued_at, acknowledged_at)
+                                          values ($1, 1, 'acknowledged', $2, $3, now(), now())`, [w.task_id, w.scope_text, w.sub_id]);
+          } else {
+            await c.query(`insert into coord.bookings (task_id, sub_id, state, requested_at, requested_start, requested_end, notes)
+                           values ($1, $2, 'requested', now(), $3, $4, $5)`, [w.task_id, w.sub_id, aStart, aEnd, 'Sub proposed other dates: ' + name]);
+          }
         }
         await c.query(`insert into coord.action_log (actor, action, job_id, task_id, sub_id, payload) values ('sub', $1, $2, $3, $4, $5)`,
                       [b.answer === 'accept' ? 'work_order_accepted' : 'work_order_counter', w.job_id, w.task_id, w.sub_id,
-                       JSON.stringify({ source: 'work order', by: name, note, start: b.start || null, end: b.end || null,
-                                        price: price > 0 ? price : null, terms, quoted })]);
-        return b.answer === 'accept' ? 'Accepted. Thank you; Six Arrows has your confirmation.' : 'Thank you. Six Arrows will confirm your dates.';
+                       JSON.stringify({ source: 'work order', by: name, note, start: aStart, end: aEnd, test: w.is_test,
+                                        price: price > 0 ? price : null, terms, quoted, summary: 'Waiting for approval' })]);
+        return b.answer === 'accept' ? 'Thank you. Six Arrows will confirm your booking shortly.' : 'Thank you. Six Arrows will confirm your dates.';
       });
+      // tell Cole (or whoever sent a test) that it is waiting for them. A failure
+      // here never loses the answer: it is saved, and it shows on the board.
+      try { await notifyReply(wo.id, siteOrigin(event)); } catch (e) { console.error('notify', e.message); }
       return json(200, { ok: true, summary: out });
     }
     // ---------------------------------------------------------------- staff
@@ -221,7 +224,22 @@ export const handler = async (event) => {
                          notes: p.pkg ? p.pkg.included : null, exclusions: p.pkg ? p.pkg.exclusions : null,
                          approved_by: p.pkg ? p.pkg.approved_by : null, price_source: p.price_source, covers: p.covers, line: p.line,
                          price: p.price, terms: p.terms, paperwork: p.paperwork, quiet: p.quiet, demo: p.demo, configured: p.configured,
-                         may_send: may(me, 'send_work_order'), draft });
+                         may_send: may(me, 'send_work_order'), draft,
+                         test_email: me.email || senderAddress() || null, test_phone: me.phone || null,
+                         outstanding: (await db().query(`select state, sent_at, sent_via, created_at from coord.work_orders where task_id = $1 and not is_test
+                                                           and state in ('open', 'opened', 'accepted', 'counter') and reviewed_at is null
+                                                           order by created_at desc limit 1`, [qs.prepare])).rows[0] || null });
+    }
+    if (event.httpMethod === 'GET' && qs.pending) {
+      need(may(me, 'scope_sent'), `Your role (${me.role}) can't see work orders`, 403);
+      const r = await db().query(`select w.id, w.task_id, w.state, w.is_test, w.start_on::text, w.end_on::text, w.answer_start::text, w.answer_end::text,
+                                    w.answered_by, w.answered_at, w.answer_note, w.price_offered, w.terms_offered, w.quoted_already, w.price_proposed,
+                                    t.name as task, j.name as job, j.is_demo, s.legal_name as sub
+                                  from coord.work_orders w join coord.tasks t on t.id = w.task_id join coord.jobs j on j.id = w.job_id
+                                  left join coord.subcontractors s on s.id = w.sub_id
+                                  where w.state in ('accepted', 'counter') and w.answered_at is not null and w.reviewed_at is null
+                                  order by w.answered_at`);
+      return json(200, { replies: r.rows, may_review: may(me, 'approve_wo_reply'), may_price: may(me, 'accept_wo_price') });
     }
     if (event.httpMethod === 'GET') {
       need(/^[0-9a-f-]{36}$/i.test(qs.task || ''), 'Which task?');
@@ -229,7 +247,8 @@ export const handler = async (event) => {
                                     w.answer_note, w.answered_by, w.answered_at, w.opened_at, w.created_at, w.created_by, s.legal_name as sub,
                                     w.sent_at, w.sent_via, w.price_proposed, w.paperwork_asked,
                                     w.price_offered, w.terms_offered, w.quoted_already, w.commitment_id, c.status as price_status,
-                                    c.budget_line_id as price_line
+                                    c.budget_line_id as price_line, w.is_test, w.reviewed_at, w.reviewed_by, w.review_decision, w.confirm_via,
+                                    w.email_to, w.text_to
                                   from coord.work_orders w left join coord.subcontractors s on s.id = w.sub_id
                                   left join coord.commitments c on c.id = w.commitment_id
                                   where w.task_id = $1 order by w.created_at desc`, [qs.task]);
@@ -237,6 +256,7 @@ export const handler = async (event) => {
     }
     const b = JSON.parse(event.body || '{}');
     if (b.action === 'send') return json(200, await send(event, me, b));
+    if (b.action === 'review') return json(200, await review(event, me, b));
     need(may(me, 'scope_sent'), `Your role (${me.role}) can't create work orders`, 403);
     const out = await tx(async (c) => {
       if (b.action === 'revoke') {
@@ -271,6 +291,110 @@ export const handler = async (event) => {
 // Make the link and send it: email, text, or both, as ticked. Nothing reaches a
 // sub on a practice job. A channel that fails is reported, not retried; if
 // nothing went out the link is turned off again so nobody acts on a ghost.
+// Who hears that a reply came in. A test or a practice send: whoever sent it, at
+// the address it went to. A real one: Cole's mailbox, and every active owner
+// and PM, by email, and by text if they have a mobile on file (texts hold
+// during quiet hours; the email still goes).
+async function notifyReply(woId, origin) {
+  const w = (await db().query(`select w.*, w.start_on::text as s, w.end_on::text as e, w.answer_start::text as a_s, w.answer_end::text as a_e,
+                                      t.name as task, j.name as job, j.is_demo, s.legal_name as sub
+                                 from coord.work_orders w join coord.tasks t on t.id = w.task_id join coord.jobs j on j.id = w.job_id
+                                 left join coord.subcontractors s on s.id = w.sub_id where w.id = $1`, [woId])).rows[0];
+  const to = [];
+  if (w.is_test || w.is_demo) to.push({ email: w.email_to, phone: w.text_to });
+  else {
+    to.push({ email: senderAddress(), phone: null });
+    (await db().query(`select email, phone from coord.people where active and role in ('owner', 'pm')`)).rows
+      .forEach((r) => to.push({ email: r.email, phone: r.phone }));
+  }
+  const m = buildReplyNote({ sub: w.sub, task: w.task, job: w.job, answer: w.state === 'accepted' ? 'accept' : 'counter',
+                             start: w.a_s, end: w.a_e, ourStart: w.s, ourEnd: w.e, price: w.price_offered, ourPrice: w.price_proposed,
+                             terms: w.terms_offered, quoted: w.quoted_already, note: w.answer_note, by: w.answered_by,
+                             link: origin + '/coordinator.html#task-' + w.task_id, test: w.is_test || w.is_demo });
+  const done = new Set(), sent = [];
+  for (const r of to) {
+    const em = String(r.email || '').toLowerCase();
+    if (em && !done.has(em)) { done.add(em); try { await sendGmail({ to: em, subject: m.subject, body: m.email }); sent.push('email ' + em); } catch (e) { sent.push('email failed: ' + e.message); } }
+    const ph = toE164(r.phone || '');
+    if (ph && !done.has(ph) && !quietHoursHold()) { done.add(ph); try { await sendSms({ to: ph, body: m.text }); sent.push('text ' + ph); } catch (e) { sent.push('text failed: ' + e.message); } }
+  }
+  await db().query('update coord.work_orders set notified = $2 where id = $1', [woId, sent]);
+}
+
+// Cole or a PM approves (or declines) the sub's answer. Approving is what puts
+// it on the schedule: the booking is confirmed for the dates in the reply, the
+// task's confirmed dates are set (the scheduler moves everything after it), and
+// the price is accepted. A test is approved without touching anything.
+async function review(event, me, b) {
+  need(may(me, 'approve_wo_reply'), `Your role (${me.role}) can't approve replies`, 403);
+  need(/^[0-9a-f-]{36}$/i.test(b.id || ''), 'Which reply?');
+  need(['approve', 'decline'].includes(b.decision), 'Approve or decline?');
+  const note = String(b.note || '').trim().slice(0, 500) || null;
+  const r = await tx(async (c) => {
+    const w = (await c.query(`select w.*, w.start_on::text as s, w.end_on::text as e, w.answer_start::text as a_s, w.answer_end::text as a_e,
+                                     t.name as task, t.budget_line_id, j.name as job, j.is_demo, s.legal_name as sub, cm.status as price_status, cm.amount as price_amount
+                                from coord.work_orders w join coord.tasks t on t.id = w.task_id join coord.jobs j on j.id = w.job_id
+                                left join coord.subcontractors s on s.id = w.sub_id left join coord.commitments cm on cm.id = w.commitment_id
+                               where w.id = $1 for update of w`, [b.id])).rows[0];
+    need(w, 'No such reply');
+    need(['accepted', 'counter'].includes(w.state) && w.answered_at, 'The sub has not answered yet');
+    need(!w.reviewed_at, 'Already ' + (w.review_decision || 'reviewed') + ' by ' + (w.reviewed_by || 'someone'));
+    const newPrice = w.price_offered != null && !(w.price_proposed != null && Math.abs(Number(w.price_proposed) - Number(w.price_offered)) < 0.005);
+    if (b.decision === 'approve' && newPrice && !w.is_test) need(may(me, 'accept_wo_price'), 'Their price is not the one we sent. Cole approves a new price.', 403);
+    const start = w.a_s || w.s, end = w.a_e || w.e || start;
+    if (b.decision === 'decline') {
+      await c.query(`update coord.work_orders set reviewed_at = now(), reviewed_by = $2, review_decision = 'declined', review_note = $3 where id = $1`, [w.id, me.name, note]);
+      if (!w.is_test && w.commitment_id && w.price_status === 'proposed') await c.query(`update coord.commitments set status = 'void' where id = $1`, [w.commitment_id]);
+    } else {
+      need(start, 'No dates in the reply');
+      if (!w.is_test) {
+        await c.query(`insert into coord.bookings (task_id, sub_id, state, confirmed_start, confirmed_end, confirmed_at, notes)
+                       values ($1, $2, 'confirmed', $3, $4, now(), $5)`, [w.task_id, w.sub_id, start, end, `Work order ${w.state === 'accepted' ? 'accepted' : 'counter'} by ${w.answered_by}, approved by ${me.name}`]);
+        await c.query(`update coord.tasks set confirmed_start = $2, confirmed_end = $3,
+                         board_fields = (select array(select distinct x from unnest(board_fields || array['confirmed_start','confirmed_end']) x)) where id = $1`,
+                      [w.task_id, start, end]);
+        if (w.commitment_id && w.price_status === 'proposed') {
+          if (w.budget_line_id) await c.query(`update coord.commitments set status = 'superseded' where budget_line_id = $1 and status = 'accepted'`, [w.budget_line_id]);
+          else await c.query(`update coord.commitments set status = 'superseded' where task_id = $1 and status = 'accepted'`, [w.task_id]);
+          await c.query(`update coord.commitments set status = 'accepted', accepted_by = $2, accepted_at = now() where id = $1`,
+                        [w.commitment_id, `${me.name} (approved the work order reply from ${w.answered_by})`]);
+        }
+      }
+      await c.query(`update coord.work_orders set state = 'accepted', start_on = $4, end_on = $5, reviewed_at = now(), reviewed_by = $2, review_decision = 'approved', review_note = $3
+                      where id = $1`, [w.id, me.name, note, start, end]);
+    }
+    await c.query(`insert into coord.action_log (actor, action, job_id, task_id, sub_id, person_id, payload) values ($1, $2, $3, $4, $5, $6, $7)`,
+                  [me.role === 'owner' ? 'cole' : 'pm', b.decision === 'approve' ? 'work_order_approved' : 'work_order_declined', w.job_id, w.task_id, w.sub_id, me.id,
+                   JSON.stringify({ by: me.name, test: w.is_test, start, end, price: w.price_offered, note,
+                                    summary: (b.decision === 'approve' ? 'Approved ' : 'Declined ') + (w.sub || 'the sub') + "'s reply" })]);
+    return { w, start, end };
+  });
+  const { w, start, end } = r;
+  if (b.decision === 'decline')
+    return { ok: true, summary: 'Declined. Nothing was sent to ' + (w.sub || 'the sub') + ': give them a call. The visit is back to needing a booking.' };
+  // "you're booked", by the channels the work order went by (to the tester, for a test)
+  const via = [], errors = [];
+  if (b.tell_sub) {
+    const m = buildBooked({ task: w.task, job: w.job, start, end, price: w.price_offered || w.price_proposed, terms: w.terms_offered || w.terms_proposed,
+                            contactName: null, sender: me.name, link: siteOrigin(event) + '/coord-wo.html?t=' + w.token });
+    const out = (w.is_test || w.is_demo) ? markTest(m) : m;
+    if ((w.sent_via || []).includes('email') && w.email_to) {
+      try { await sendGmail({ to: w.email_to, subject: out.subject, body: out.email, replyTo: senderAddress(), threadId: w.email_thread_id || undefined }); via.push('email'); }
+      catch (e) { errors.push('Email: ' + e.message); }
+    }
+    if ((w.sent_via || []).includes('text') && w.text_to) {
+      const q = quietHoursHold();
+      if (q) errors.push('Text held: ' + q);
+      else try { await sendSms({ to: w.text_to, body: out.text }); via.push('text'); } catch (e) { errors.push('Text: ' + e.message); }
+    }
+    await db().query('update coord.work_orders set confirm_via = $2 where id = $1', [w.id, via]);
+  }
+  const recalc = w.is_test ? null : await dispatchRecalc();
+  const told = !b.tell_sub ? '' : via.length ? ` Told ${w.is_test || w.is_demo ? 'you (as the sub)' : w.sub} by ${via.join(' and ')}.` : ' They were not told: ' + errors.join(' ');
+  return { ok: true, summary: (w.is_test ? 'Test approved. Nothing on the schedule changed.' : `Booked ${w.sub} for ${start}${end !== start ? ' to ' + end : ''}.`) + told
+                              + (w.is_test ? '' : recalc ? ' ' + recalc : ' The schedule is recalculating.'), errors };
+}
+
 async function send(event, me, b) {
   need(may(me, 'send_work_order'), 'Only Cole sends work orders to subs for now', 403);
   need(/^[0-9a-f-]{36}$/i.test(b.task_id || ''), 'Which task?');
@@ -278,48 +402,56 @@ async function send(event, me, b) {
   const DATE_ = /^\d{4}-\d{2}-\d{2}$/;
   let terms = String(b.terms || '').trim().slice(0, 300) || null;
   const origin = siteOrigin(event);
+  const testMail = String(b.test_email || '').trim().toLowerCase(), testPhone = toE164(b.test_phone || '');
+  if (b.test_email || b.test_phone) need(!b.test_email || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(testMail), 'That test email address is not right');
+  if (b.test_phone) need(testPhone, 'That mobile number is not right: 10 digits');
   const made = await tx(async (c) => {
     const p = await prepare(c, b.task_id);
     // nothing typed: the price on file (agreed, quoted or budgeted) is what goes out
     if (!price && p.price > 0) price = Number(p.price);
     if (!terms && p.terms) terms = p.terms;
+    // a test, and the practice job, go to the person sending: the sub's own
+    // email and phone don't matter for those
+    const toMe = !!b.test || p.demo, test = !!b.test && !p.demo;
     // a price typed on the send card counts as the price
-    const blocking = p.checks.filter((x) => x.block && !x.ok && !(x.key === 'price' && price));
+    const blocking = p.checks.filter((x) => x.block && !x.ok && !(x.key === 'price' && price) && !(toMe && x.key === 'contact'));
     need(!blocking.length, 'Not ready to send: ' + blocking.map((x) => x.text).join('; '));
     need(price, 'Enter the price for this visit');
     const start = DATE_.test(b.start || '') ? b.start : p.start, end = DATE_.test(b.end || '') ? b.end : (DATE_.test(b.start || '') ? b.start : p.end);
     need(start && end >= start, 'The finish date is before the start');
     p.start = start; p.end = end;
-    const want = { email: !!b.email && p.can.email, text: !!b.text && p.can.text };
+    const dest = toMe ? { email: testMail || null, phone: testPhone || null } : { email: p.contact.email, phone: p.phone };
+    if (toMe) need(dest.email || dest.phone, 'Where should the test go? Enter your email or mobile');
+    const want = toMe ? { email: !!b.email && !!dest.email, text: !!b.text && !!dest.phone } : { email: !!b.email && p.can.email, text: !!b.text && p.can.text };
     need(want.email || want.text, 'Tick email or text');
-    need(!(want.text && !p.demo && p.quiet), 'No texts now: ' + (p.quiet || '') + ' Untick text to send the email now, or send in the morning.');
-    await c.query(`update coord.work_orders set state = 'revoked' where task_id = $1 and state in ('open','opened','counter')`, [p.t.id]);
+    need(!(want.text && p.quiet), 'No texts now: ' + (p.quiet || '') + ' Untick text to send the email now, or send in the morning.');
+    // a test leaves the real work order alone
+    if (!test) await c.query(`update coord.work_orders set state = 'revoked' where task_id = $1 and state in ('open','opened','counter') and not is_test`, [p.t.id]);
     const token = randomBytes(24).toString('base64url');
+    if (test) await c.query(`update coord.work_orders set state = 'revoked' where task_id = $1 and is_test and state in ('open','opened','counter')`, [p.t.id]);
     const id = (await c.query(`insert into coord.work_orders (token, job_id, task_id, sub_id, scope_text, start_on, end_on, created_by,
-                                 price_proposed, terms_proposed, paperwork_asked)
-                               values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) returning id`,
+                                 price_proposed, terms_proposed, paperwork_asked, is_test, sent_by_person)
+                               values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) returning id`,
                               [token, p.t.job_id, p.t.id, p.t.sub_id, p.scope.join('\n') || null, p.start, p.end, me.name,
-                               price, terms, p.paperwork])).rows[0].id;
-    if (p.pkg && p.pkg.state === 'approved')
+                               price, terms, p.paperwork, test, me.id || null])).rows[0].id;
+    if (!test && p.pkg && p.pkg.state === 'approved')
       await c.query(`update coord.scope_packages set state = 'issued', issued_to_sub_id = $2, issued_at = now(), definition_of_done = $3 where id = $1`,
                     [p.pkg.id, p.t.sub_id, p.scope.join('\n')]);
-    return { p, id, token, want };
+    return { p, id, token, want, dest, test, toMe };
   });
-  const { p, id, token, want } = made;
+  const { p, id, token, want, dest, test, toMe } = made;
   const link = origin + '/coord-wo.html?t=' + token;
   const msg = buildMessages({ task: p.t.name, job: p.t.job, address: p.t.address || p.t.location, start: p.start, end: p.end, scope: p.scope,
                               notes: p.pkg && p.pkg.included, exclusions: p.pkg && p.pkg.exclusions, covers: p.covers, price, terms, paperwork: p.paperwork, contactName: p.contact.name, sender: me.name, link });
+  const out = toMe ? markTest(msg) : msg;
   const via = [], errors = [], got = {};
-  if (p.demo) via.push('practice');
-  else {
-    if (want.email) {
-      try { const r = await sendGmail({ to: p.contact.email, subject: msg.subject, body: msg.email, replyTo: senderAddress() }); via.push('email'); got.thread = r.threadId; }
-      catch (e) { errors.push('Email: ' + e.message); }
-    }
-    if (want.text) {
-      try { const r = await sendSms({ to: p.phone, body: msg.text }); via.push('text'); got.sid = r.sid; }
-      catch (e) { errors.push('Text: ' + e.message); }
-    }
+  if (want.email) {
+    try { const r = await sendGmail({ to: dest.email, subject: out.subject, body: out.email, replyTo: senderAddress() }); via.push('email'); got.thread = r.threadId; }
+    catch (e) { errors.push('Email: ' + e.message); }
+  }
+  if (want.text) {
+    try { const r = await sendSms({ to: dest.phone, body: out.text }); via.push('text'); got.sid = r.sid; }
+    catch (e) { errors.push('Text: ' + e.message); }
   }
   const pool = db();
   if (!via.length) {
@@ -328,15 +460,21 @@ async function send(event, me, b) {
   }
   await pool.query(`update coord.work_orders set sent_at = now(), sent_by = $2, sent_via = $3, email_to = $4, text_to = $5,
                       email_thread_id = $6, sms_sid = $7, send_errors = $8 where id = $1`,
-                   [id, me.name, via, via.includes('email') ? p.contact.email : null, via.includes('text') ? p.phone : null,
+                   [id, me.name, via, via.includes('email') ? dest.email : null, via.includes('text') ? dest.phone : null,
                     got.thread || null, got.sid || null, errors.join(' | ') || null]);
+  if (test) {
+    await pool.query(`insert into coord.action_log (actor, action, job_id, task_id, sub_id, person_id, payload) values ($1, 'work_order_test_sent', $2, $3, $4, $5, $6)`,
+                     [me.role === 'owner' ? 'cole' : 'pm', p.t.job_id, p.t.id, p.t.sub_id, me.id, JSON.stringify({ by: me.name, via, to: dest, summary: 'Test work order sent to ' + me.name })]);
+    return { ok: true, summary: 'Test sent to you by ' + via.join(' and ') + '. Answer it as the sub; the reply comes back here for approval and changes nothing.'
+             + (errors.length ? ' Not sent: ' + errors.join(' ') : ''), token, link, via, errors, test: true };
+  }
   // asked, for these dates: the same booking state "Asked the sub" records
   await pool.query(`insert into coord.bookings (task_id, sub_id, state, requested_at, requested_start, requested_end, notes)
                     values ($1, $2, 'requested', now(), $3, $4, 'Work order sent')`, [p.t.id, p.t.sub_id, p.start, p.end]);
   await pool.query(`insert into coord.action_log (actor, action, job_id, task_id, sub_id, person_id, payload) values ($1, 'work_order_sent', $2, $3, $4, $5, $6)`,
                    [me.role === 'owner' ? 'cole' : 'pm', p.t.job_id, p.t.id, p.t.sub_id, me.id,
                     JSON.stringify({ by: me.name, via, price, terms, paperwork: p.paperwork, errors, summary: 'Work order sent' })]);
-  const where = p.demo ? 'Practice job: nothing was sent. Open the link to play the sub.'
-    : 'Sent by ' + via.join(' and ') + ' to ' + p.t.sub + '.' + (errors.length ? ' Not sent: ' + errors.join(' ') : '');
+  const where = (p.demo ? 'Practice job: sent to you by ' + via.join(' and ') + '. Answer it as the sub.'
+    : 'Sent by ' + via.join(' and ') + ' to ' + p.t.sub + '.') + (errors.length ? ' Not sent: ' + errors.join(' ') : '');
   return { ok: true, summary: where, token, link, via, errors };
 }

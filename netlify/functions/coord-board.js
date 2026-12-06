@@ -43,7 +43,7 @@ export const handler = async (event) => {
                                       where is_crew or key not in ('planning', 'inspection', 'other', 'appliances')
                                       order by not is_crew, name`);
     return json(200, {
-      me: { name: me.name, role: me.role, master: !!me.master, can: CAN[me.role] },
+      me: { name: me.name, role: me.role, master: !!me.master, can: CAN[me.role], email: me.email || null, phone: me.phone || null },
       subs: subs.rows, trades: trades.rows,
       snapshot: s.data,
       calculated_at: s.created_at,

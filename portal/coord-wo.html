@@ -45,6 +45,8 @@ input[type=date] { -webkit-appearance: none; appearance: none; min-width: 0; hei
     m.replaceChildren();
     m.append(el("p", "brand", "Six Arrows Construction · Work order"), el("h1", null, w.task),
              el("p", "muted", [w.sub, w.job + " job", w.address].filter(Boolean).join(" · ")));
+    if (w.test) { const tb = el("div", "card"); tb.style.borderStyle = "dashed";
+      tb.append(el("b", null, "Test copy"), el("p", "muted", "This went to Six Arrows, not the sub. Answer it as the sub would; nothing on the schedule changes.")); m.append(tb); }
     const when = el("div", "card"); when.append(el("p", "muted", "Dates"), el("p", "dates", w.start ? day(w.start) + (w.end && w.end !== w.start ? " to " + day(w.end) : "") : "To be agreed"));
     m.append(when);
     if (w.scope) {
@@ -59,7 +61,8 @@ input[type=date] { -webkit-appearance: none; appearance: none; min-width: 0; hei
         el("p", "muted", "This is the same for every job you do with us. Reply to our email with it attached, or have your agent send it to cole@sixarrowsconstruction.com.")); m.append(pp); }
     const ours = w.our_price != null && Number(w.our_price) > 0;
     const priceLine = () => w.price ? (ours && Math.abs(Number(w.price) - Number(w.our_price)) < 0.005 ? "Price confirmed: " : "Your price: ") + money(w.price) + (w.terms ? " · " + w.terms : "") : w.quoted ? "Price: per the quote you already sent" : null;
-    if (w.state === "accepted") { const d = el("div", "card done"); d.append(el("b", null, "Accepted. Thank you."), el("p", "muted", "Six Arrows has your confirmation for these dates."));
+    if (w.state === "accepted") { const d = el("div", "card done"); d.append(el("b", null, w.booked ? "You're booked. Thank you." : "Accepted. Thank you."),
+        el("p", "muted", w.booked ? "Six Arrows confirmed these dates." : "Six Arrows will confirm your booking shortly."));
       if (priceLine()) d.append(el("p", null, priceLine()), el("p", "muted", ours && Math.abs(Number(w.price) - Number(w.our_price)) < 0.005 ? "That's the price we agreed." : "Six Arrows will confirm the price with you."));
       m.append(d); return; }
     if (w.state === "counter") { const d = el("div", "card"); d.append(el("b", null, "You proposed " + day(w.answer_start) + (w.answer_end && w.answer_end !== w.answer_start ? " to " + day(w.answer_end) : "")), el("p", "muted", "Six Arrows will confirm. You can still accept the original dates below.")); if (priceLine()) d.append(el("p", null, priceLine())); m.append(d); }

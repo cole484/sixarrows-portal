@@ -69,3 +69,40 @@ export function buildMessages({ task, job, address, start, end, scope = [], note
     + ` Scope and confirm here: ${link}`) + ' ' + OPT_OUT;
   return { subject, email: lines.map((l) => l === '' ? '' : clean(l).replace(/^\*/, '  *')).join('\n'), text };
 }
+
+// A test goes to the person sending, so it says so at the top.
+export function markTest(m) {
+  return { subject: 'TEST: ' + m.subject,
+           email: 'This is a test. It went to you, not the sub. The link works: answer it as the sub would.\n\n' + m.email,
+           text: 'TEST. ' + m.text };
+}
+
+// After Cole or a PM approves the sub's answer: "you're booked".
+export function buildBooked({ task, job, start, end, price, terms, contactName, sender, link }) {
+  const j = jobLabel(job), when = dates(start, end), hi = firstName(contactName);
+  const lines = [hi ? `Hi ${hi},` : 'Hello,', '',
+    `You're booked for ${clean(task)} on the ${j} job, ${when}.`];
+  if (price) lines.push(`Price: ${money(price)}${terms ? `. Terms: ${clean(terms)}` : ''}`);
+  lines.push('', `The scope and details are at the same link: ${link}`, '', 'Thanks,', clean(firstName(sender) || 'Cole'), 'Six Arrows Construction');
+  return { subject: clean(`Booked: ${task}, ${j} job, ${when}`),
+           email: lines.map((l) => l === '' ? '' : clean(l)).join('\n'),
+           text: clean(`Six Arrows Construction: you're booked for ${task}, ${j} job, ${when}. Details: ${link}`) + ' ' + OPT_OUT };
+}
+
+// To Cole or a PM: a sub answered, and it is waiting for approval.
+export function buildReplyNote({ sub, task, job, answer, start, end, ourStart, ourEnd, price, ourPrice, terms, quoted, note, by, link, test }) {
+  const j = jobLabel(job), when = dates(start, end);
+  const verb = answer === 'accept' ? 'accepted' : 'proposed other dates for';
+  const same = ourPrice != null && price != null && Math.abs(Number(ourPrice) - Number(price)) < 0.005;
+  const lines = [`${clean(sub || 'The sub')} ${verb} the work order for ${clean(task)} on the ${j} job.`, '',
+    `Dates: ${when}${answer === 'accept' ? '' : ` (we asked for ${dates(ourStart, ourEnd)})`}`,
+    price ? `Price: ${money(price)}${same ? ', the price we sent' : ourPrice ? `, we sent ${money(ourPrice)}` : ''}` : quoted ? 'Price: per the quote they already sent' : 'Price: none given',
+    `Terms: ${terms ? clean(terms) : 'none given'}`];
+  if (note) lines.push(`Their note: ${clean(note)}`);
+  if (by) lines.push(`Answered by: ${clean(by)}`);
+  lines.push('', `Nothing is on the schedule until you approve it: ${link}`);
+  const m = { subject: clean(`${sub || 'Sub'} ${verb === 'accepted' ? 'accepted' : 'proposed other dates'}: ${task}, ${j}, ${when}`),
+              email: lines.join('\n'),
+              text: clean(`Six Arrows coordinator: ${sub || 'the sub'} ${verb} ${task}, ${j}, ${when}${price ? ', ' + money(price) : ''}. Approve: ${link}`) };
+  return test ? { subject: 'TEST: ' + m.subject, email: 'This is a test reply.\n\n' + m.email, text: 'TEST. ' + m.text } : m;
+}
