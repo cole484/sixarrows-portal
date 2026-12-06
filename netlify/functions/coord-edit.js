@@ -28,6 +28,26 @@ async function mark(c, id, fields) {
       where id = $1`, [id, fields]);
 }
 
+async function scopeTask(c, id) {
+  const t = await task(c, id);
+  need(t.task_type === 'work', 'Only crew visits have a scope');
+  return t;
+}
+// The scope as it stands goes back to draft when it changes. Returns the id of
+// the package now being edited (a new version if the sub had accepted the old).
+async function reopenScope(c, t, by) {
+  const cur = (await c.query(`select id, version, state, included, exclusions from coord.scope_packages
+                              where task_id = $1 and state <> 'superseded' order by version desc limit 1`, [t.id])).rows[0];
+  if (!cur) return (await c.query(`insert into coord.scope_packages (task_id, version, state) values ($1, 1, 'draft') returning id`, [t.id])).rows[0].id;
+  if (['acknowledged', 'issued'].includes(cur.state)) {
+    await c.query(`update coord.scope_packages set state = 'superseded' where id = $1`, [cur.id]);
+    return (await c.query(`insert into coord.scope_packages (task_id, version, state, included, exclusions, supersedes_id)
+                           values ($1, $2, 'draft', $3, $4, $5) returning id`, [t.id, cur.version + 1, cur.included, cur.exclusions, cur.id])).rows[0].id;
+  }
+  if (cur.state !== 'draft') await c.query(`update coord.scope_packages set state = 'draft', approved_by = null, approved_at = null where id = $1`, [cur.id]);
+  return cur.id;
+}
+
 const ACTIONS = {
   async assign_sub(c, b) {
     const t = await task(c, b.task_id);
@@ -160,6 +180,53 @@ const ACTIONS = {
     await c.query(`update coord.commitments set status = 'accepted', payment_terms = $2, accepted_by = $3, accepted_at = now() where id = $1`,
                   [cm.id, terms, b._by]);
     return { task: t, summary: `Accepted $${Number(cm.amount).toLocaleString('en-US', { minimumFractionDigits: Number(cm.amount) % 1 ? 2 : 0 })}${cm.budget_line_id ? ' for its budget line' : ''}` };
+  },
+  // ---- scope review (Cole, Dec 6): the visit's checklist and notes, edited per
+  // job and approved before the work order goes out. Any change after approval
+  // puts it back to draft; a change after the sub accepted starts a new version,
+  // so they accept what they are actually going to be held to.
+  async scope_item_add(c, b) {
+    const t = await scopeTask(c, b.task_id);
+    const text = String(b.text || '').trim().slice(0, 500); need(text, 'Type the item');
+    await c.query(`insert into coord.task_dod_items (task_id, text, origin, sort)
+                   values ($1, $2, 'job', coalesce((select max(sort) + 1 from coord.task_dod_items where task_id = $1), 0))`, [t.id, text]);
+    await reopenScope(c, t, b._by);
+    return { task: t, summary: 'Added to the scope' };
+  },
+  async scope_item_edit(c, b) {
+    const t = await scopeTask(c, b.task_id);
+    const text = String(b.text || '').trim().slice(0, 500); need(text, 'Type the item');
+    need(/^\d+$/.test(String(b.item_id)), 'Which item?');
+    const r = await c.query('update coord.task_dod_items set text = $3 where id = $2 and task_id = $1', [t.id, b.item_id, text]);
+    need(r.rowCount, 'No such item');
+    await reopenScope(c, t, b._by);
+    return { task: t, summary: 'Scope item changed' };
+  },
+  async scope_item_remove(c, b) {
+    const t = await scopeTask(c, b.task_id);
+    need(/^\d+$/.test(String(b.item_id)), 'Which item?');
+    const r = await c.query('delete from coord.task_dod_items where id = $2 and task_id = $1 returning text', [t.id, b.item_id]);
+    need(r.rowCount, 'No such item');
+    await reopenScope(c, t, b._by);
+    return { task: t, summary: `Removed: ${r.rows[0].text.slice(0, 60)}` };
+  },
+  async scope_notes(c, b) {
+    const t = await scopeTask(c, b.task_id);
+    const cur = await reopenScope(c, t, b._by);
+    await c.query('update coord.scope_packages set included = $2, exclusions = $3 where id = $1',
+                  [cur, String(b.included || '').trim().slice(0, 2000) || null, String(b.exclusions || '').trim().slice(0, 2000) || null]);
+    return { task: t, summary: 'Scope notes saved' };
+  },
+  async scope_approve(c, b) {
+    const t = await scopeTask(c, b.task_id);
+    const items = (await c.query('select text from coord.task_dod_items where task_id = $1 order by sort, id', [t.id])).rows.map((r) => r.text);
+    need(items.length, 'Add at least one checklist item first');
+    let cur = (await c.query(`select id, state from coord.scope_packages where task_id = $1 and state <> 'superseded' order by version desc limit 1`, [t.id])).rows[0];
+    if (cur && ['approved', 'issued', 'acknowledged'].includes(cur.state)) return { task: t, summary: 'Already approved' };
+    if (!cur) cur = { id: await reopenScope(c, t, b._by) };
+    await c.query(`update coord.scope_packages set state = 'approved', definition_of_done = $2, approved_by = $3, approved_at = now() where id = $1`,
+                  [cur.id, items.join('\n'), b._by]);
+    return { task: t, summary: 'Scope approved. It goes out with the work order' };
   },
   // how a sub wants work orders: both, email only, or text only
   async set_contact_pref(c, b) {

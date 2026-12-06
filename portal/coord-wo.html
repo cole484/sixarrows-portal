@@ -51,6 +51,8 @@ input[type=date] { -webkit-appearance: none; appearance: none; min-width: 0; hei
       const sc = el("div", "card"); sc.append(el("p", "muted", "Scope and what done looks like"));
       const ul = el("ul"); w.scope.split("\n").filter(Boolean).forEach((x) => ul.append(el("li", null, x.replace(/^Step:\s*/, "")))); sc.append(ul); m.append(sc);
     }
+    if (w.notes) { const c = el("div", "card"); c.append(el("p", "muted", "Notes"), el("p", null, w.notes)); m.append(c); }
+    if (w.exclusions) { const c = el("div", "card"); c.append(el("p", "muted", "Not included"), el("p", null, w.exclusions)); m.append(c); }
     const money = (n) => "$" + Number(n).toLocaleString("en-US", { minimumFractionDigits: Number(n) % 1 ? 2 : 0, maximumFractionDigits: 2 });
     if ((w.paperwork || []).length) { const pp = el("div", "card"); pp.append(el("p", "muted", "Before you start we also need"));
       const ul2 = el("ul"); w.paperwork.forEach((x) => ul2.append(el("li", null, x.charAt(0).toUpperCase() + x.slice(1)))); pp.append(ul2,
@@ -92,6 +94,7 @@ input[type=date] { -webkit-appearance: none; appearance: none; min-width: 0; hei
       if (!name.value.trim()) { msg.textContent = "Please enter your name."; msg.hidden = false; return; }
       const amt = Number(price.value.replace(/[$,\s]/g, ""));
       if (!q.checked && !(amt > 0)) { msg.textContent = "Please enter your price, or tick that you already sent a quote."; msg.hidden = false; price.focus(); return; }
+      if (!q.checked && !terms.value.trim()) { msg.textContent = "Please say how you'll bill for it (payment terms)."; msg.hidden = false; terms.focus(); return; }
       accept.disabled = send.disabled = true; msg.hidden = true;
       try { const out = await api({ method: "POST", headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ t, answer, name: name.value, start: s.value, end: e.value, note: note.value,

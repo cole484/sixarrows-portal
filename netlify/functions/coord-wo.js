@@ -34,12 +34,21 @@ async function prepare(c, taskId) {
   need(t, 'No such task'); need(t.task_type === 'work', 'Only crew visits get work orders');
   const contact = t.sub_id ? (await c.query(
     `select name, email, phone_e164 from coord.sub_contacts where sub_id = $1 order by is_primary desc, (email is null), name limit 1`, [t.sub_id])).rows[0] || {} : {};
-  const scope = (await c.query('select text from coord.task_dod_items where task_id = $1 order by sort', [t.id])).rows.map((r) => r.text);
-  // the price we already have: accepted on its budget line (or the task), else the
-  // newest one proposed for this visit. A line that pays for several visits
-  // (three paint visits on one line) is shown, not put forward as this visit's price.
-  const visits = t.budget_line_id ? Number((await c.query(
-    `select count(*) from coord.tasks where budget_line_id = $1 and task_type = 'work' and (conditional = false or activated_at is not null)`, [t.budget_line_id])).rows[0].count) : 1;
+  const items = (await c.query('select id, text, origin from coord.task_dod_items where task_id = $1 order by sort, id', [t.id])).rows;
+  const scope = items.map((r) => r.text);
+  const pkg = (await c.query(`select id, version, state, included, exclusions, approved_by, approved_at from coord.scope_packages
+                              where task_id = $1 and state <> 'superseded' order by version desc limit 1`, [t.id])).rows[0] || null;
+  const scopeOk = !!pkg && ['approved', 'issued', 'acknowledged'].includes(pkg.state) && scope.length > 0;
+  // the price: accepted on its budget line (or the task), else the newest quote,
+  // else what the line has budgeted (Cole, Dec 6). One price per budget line
+  // covers every visit on it, and the message says which visits that is.
+  const others = t.budget_line_id ? (await c.query(
+    `select name from coord.tasks where budget_line_id = $1 and task_type = 'work' and id <> $2 and (conditional = false or activated_at is not null)
+      order by sequence_no`, [t.budget_line_id, t.id])).rows.map((r) => r.name) : [];
+  const line = t.budget_line_id ? (await c.query(
+    `select b.description, (b.budgeted_amount + coalesce((select sum(co.budget_change) from coord.change_orders co
+                                                         where co.budget_line_id = b.id and co.status = 'approved'), 0))::float as amount
+       from coord.budget_lines b where b.id = $1 and b.removed_at is null`, [t.budget_line_id])).rows[0] : null;
   const onFile = (await c.query(
     `select amount::float as amount, payment_terms, status, vendor from coord.commitments
       where status in ('accepted','proposed') and (($2::uuid is not null and budget_line_id = $2) or task_id = $1)
@@ -57,21 +66,29 @@ async function prepare(c, taskId) {
     : { email: !!contact.email && pref !== 'text', text: !!phone && pref !== 'email' };
   if (t.is_demo && t.sub_id) { contact.email = contact.email || 'practice (nothing is sent)'; }
   const start = t.cs || t.fs, end = t.ce || t.fe || start;
+  const price = onFile ? { amount: onFile.amount, terms: onFile.payment_terms, source: onFile.status === 'accepted' ? 'agreed' : 'quoted', vendor: onFile.vendor }
+    : line && line.amount > 0 ? { amount: line.amount, terms: null, source: 'budgeted', vendor: null } : null;
+  const money = (n) => '$' + Number(n).toLocaleString('en-US');
+  const covers = line ? line.description + (others.length ? ', which also pays for ' + others.join(' and ') : '') : null;
   const checks = [
     { key: 'sub', ok: !!t.sub_id, block: true, text: t.sub_id ? t.sub : 'Assign a sub' },
     { key: 'contact', ok: can.email || can.text, block: true,
       text: can.email || can.text ? [can.email && contact.email, can.text && phone].filter(Boolean).join(' · ')
         : t.sub_id ? 'No email or textable phone for ' + t.sub + ' (add one in Notion)' : 'No one to send it to yet' },
-    { key: 'scope', ok: scope.length > 0, block: true, text: scope.length ? scope.length + ' checklist item' + (scope.length > 1 ? 's' : '') : 'No checklist for this visit' },
+    { key: 'scope', ok: scopeOk, block: true,
+      text: !scope.length ? 'No checklist for this visit: add one in Scope'
+        : scopeOk ? scope.length + ' checklist item' + (scope.length > 1 ? 's' : '') + ', approved'
+        : scope.length + ' checklist item' + (scope.length > 1 ? 's' : '') + ': review and approve it in Scope' },
     { key: 'dates', ok: !!start, block: true, text: start ? (start === end ? start : start + ' to ' + end) : 'No dates' },
-    { key: 'price', ok: !!onFile && visits === 1, block: false,
-      text: !onFile ? 'No price yet: they will be asked for one'
-        : visits > 1 ? `$${onFile.amount.toLocaleString('en-US')} covers ${visits} visits on its budget line: enter this visit's part, or leave it for them`
-        : `$${onFile.amount.toLocaleString('en-US')} ${onFile.status === 'accepted' ? 'accepted' : 'quoted'}${onFile.vendor ? ' (' + onFile.vendor + ')' : ''}` },
+    // Cole, Dec 6: a price is required before it lights up. It goes out for them to confirm.
+    { key: 'price', ok: !!price, block: true,
+      text: !price ? (t.budget_line_id ? 'Nothing budgeted on its line: type the price' : 'Not on a budget line: type the price')
+        : `${money(price.amount)} ${price.source}${price.vendor ? ' (' + price.vendor + ')' : ''}${covers ? ' for ' + covers : ''}` },
     { key: 'paperwork', ok: !paperwork.length, block: false, text: paperwork.length ? 'Will ask for ' + paperwork.join(' and ') : 'In order, or nothing to ask the sub for' },
   ];
   return { t, contact, phone, can, pref, scope, start, end, paperwork, checks, ready: checks.every((x) => x.ok || !x.block),
-           price: onFile && visits === 1 ? onFile.amount : null, terms: onFile && visits === 1 ? onFile.payment_terms : null,
+           price: price ? price.amount : null, terms: price ? price.terms : null, price_source: price ? price.source : null, covers,
+           items, pkg, scopeOk, line: line ? line.description : null,
            quiet: quietHoursHold(), demo: !!t.is_demo,
            configured: { email: gmailConfigured(), text: smsConfigured() } };
 }
@@ -94,6 +111,8 @@ async function forSub(token) {
   const r = await db().query(
     `select w.id, w.state, w.scope_text, w.start_on::text, w.end_on::text, w.answer_start::text, w.answer_end::text, w.answered_at,
             w.price_offered, w.terms_offered, w.quoted_already, w.price_proposed, w.terms_proposed, w.paperwork_asked, w.sent_by,
+            (select sp.included from coord.scope_packages sp where sp.task_id = w.task_id and sp.state <> 'superseded' order by sp.version desc limit 1) as notes,
+            (select sp.exclusions from coord.scope_packages sp where sp.task_id = w.task_id and sp.state <> 'superseded' order by sp.version desc limit 1) as exclusions,
             t.name as task, t.trade_key as trade, j.name as job, j.address, j.location, s.legal_name as sub
      from coord.work_orders w join coord.tasks t on t.id = w.task_id join coord.jobs j on j.id = w.job_id
      left join coord.subcontractors s on s.id = w.sub_id where w.token = $1`, [token]);
@@ -118,7 +137,8 @@ export const handler = async (event) => {
                            scope: wo.scope_text, start: wo.start_on, end: wo.end_on, state: wo.state === 'open' ? 'opened' : wo.state,
                            answer_start: wo.answer_start, answer_end: wo.answer_end,
                            price: wo.price_offered, terms: wo.terms_offered, quoted: wo.quoted_already,
-                           our_price: wo.price_proposed, our_terms: wo.terms_proposed, paperwork: wo.paperwork_asked || [] });
+                           our_price: wo.price_proposed, our_terms: wo.terms_proposed, paperwork: wo.paperwork_asked || [],
+                           notes: wo.notes, exclusions: wo.exclusions });
       }
       need(['accept', 'counter'].includes(b.answer), 'Choose accept or propose other dates');
       need(!['accepted'].includes(wo.state), 'Already accepted. Thank you.');
@@ -129,6 +149,7 @@ export const handler = async (event) => {
       need((Number.isFinite(price) && price > 0) || quoted, 'Enter your price, or tick that you already sent Six Arrows a quote');
       need(!(price > 99999999), 'That price is too large');
       const terms = String(b.terms || '').trim().slice(0, 300) || null;
+      need(quoted || terms || wo.terms_proposed, 'Please say how you will bill for it (payment terms)');
       const out = await tx(async (c) => {
         const w = (await c.query('select id, job_id, task_id, sub_id, start_on, end_on, scope_text from coord.work_orders where id = $1', [wo.id])).rows[0];
         // the price: proposed only, on the visit's budget line, replacing an earlier
@@ -188,11 +209,17 @@ export const handler = async (event) => {
       need(/^[0-9a-f-]{36}$/i.test(qs.prepare), 'Which task?');
       need(may(me, 'scope_sent'), `Your role (${me.role}) can't prepare work orders`, 403);
       const p = await prepare(db(), qs.prepare);
-      const draft = buildMessages({ task: p.t.name, job: p.t.job, address: p.t.address || p.t.location, start: p.start, end: p.end, scope: p.scope,
+      const DATE_ = /^\d{4}-\d{2}-\d{2}$/;
+      const draft = buildMessages({ task: p.t.name, job: p.t.job, address: p.t.address || p.t.location,
+                                    start: DATE_.test(qs.start || '') ? qs.start : p.start, end: DATE_.test(qs.end || '') ? qs.end : p.end, scope: p.scope,
+                                    notes: p.pkg && p.pkg.included, exclusions: p.pkg && p.pkg.exclusions, covers: p.covers,
                                     price: 'price' in qs ? priceOf(qs.price) : p.price, terms: 'terms' in qs ? (String(qs.terms).trim() || null) : p.terms,
                                     paperwork: p.paperwork, contactName: p.contact.name, sender: me.name,
                                     link: siteOrigin(event) + '/coord-wo.html?t=(link made when you send)' });
       return json(200, { ready: p.ready, checks: p.checks, can: p.can, pref: p.pref, email_to: p.contact.email || null, text_to: p.phone,
+                         start: p.start, end: p.end, items: p.items, scope_state: p.pkg ? p.pkg.state : null, scope_ok: p.scopeOk,
+                         notes: p.pkg ? p.pkg.included : null, exclusions: p.pkg ? p.pkg.exclusions : null,
+                         approved_by: p.pkg ? p.pkg.approved_by : null, price_source: p.price_source, covers: p.covers, line: p.line,
                          price: p.price, terms: p.terms, paperwork: p.paperwork, quiet: p.quiet, demo: p.demo, configured: p.configured,
                          may_send: may(me, 'send_work_order'), draft });
     }
@@ -247,12 +274,22 @@ export const handler = async (event) => {
 async function send(event, me, b) {
   need(may(me, 'send_work_order'), 'Only Cole sends work orders to subs for now', 403);
   need(/^[0-9a-f-]{36}$/i.test(b.task_id || ''), 'Which task?');
-  const price = priceOf(b.price);
-  const terms = String(b.terms || '').trim().slice(0, 300) || null;
+  let price = priceOf(b.price);
+  const DATE_ = /^\d{4}-\d{2}-\d{2}$/;
+  let terms = String(b.terms || '').trim().slice(0, 300) || null;
   const origin = siteOrigin(event);
   const made = await tx(async (c) => {
     const p = await prepare(c, b.task_id);
-    need(p.ready, 'Not ready to send: ' + p.checks.filter((x) => x.block && !x.ok).map((x) => x.text).join('; '));
+    // nothing typed: the price on file (agreed, quoted or budgeted) is what goes out
+    if (!price && p.price > 0) price = Number(p.price);
+    if (!terms && p.terms) terms = p.terms;
+    // a price typed on the send card counts as the price
+    const blocking = p.checks.filter((x) => x.block && !x.ok && !(x.key === 'price' && price));
+    need(!blocking.length, 'Not ready to send: ' + blocking.map((x) => x.text).join('; '));
+    need(price, 'Enter the price for this visit');
+    const start = DATE_.test(b.start || '') ? b.start : p.start, end = DATE_.test(b.end || '') ? b.end : (DATE_.test(b.start || '') ? b.start : p.end);
+    need(start && end >= start, 'The finish date is before the start');
+    p.start = start; p.end = end;
     const want = { email: !!b.email && p.can.email, text: !!b.text && p.can.text };
     need(want.email || want.text, 'Tick email or text');
     need(!(want.text && !p.demo && p.quiet), 'No texts now: ' + (p.quiet || '') + ' Untick text to send the email now, or send in the morning.');
@@ -263,15 +300,15 @@ async function send(event, me, b) {
                                values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) returning id`,
                               [token, p.t.job_id, p.t.id, p.t.sub_id, p.scope.join('\n') || null, p.start, p.end, me.name,
                                price, terms, p.paperwork])).rows[0].id;
-    const cur = (await c.query(`select id from coord.scope_packages where task_id = $1 and state <> 'superseded' limit 1`, [p.t.id])).rows[0];
-    if (!cur) await c.query(`insert into coord.scope_packages (task_id, version, state, definition_of_done, issued_to_sub_id, issued_at)
-                             values ($1, 1, 'issued', $2, $3, now())`, [p.t.id, p.scope.join('\n') || null, p.t.sub_id]);
+    if (p.pkg && p.pkg.state === 'approved')
+      await c.query(`update coord.scope_packages set state = 'issued', issued_to_sub_id = $2, issued_at = now(), definition_of_done = $3 where id = $1`,
+                    [p.pkg.id, p.t.sub_id, p.scope.join('\n')]);
     return { p, id, token, want };
   });
   const { p, id, token, want } = made;
   const link = origin + '/coord-wo.html?t=' + token;
   const msg = buildMessages({ task: p.t.name, job: p.t.job, address: p.t.address || p.t.location, start: p.start, end: p.end, scope: p.scope,
-                              price, terms, paperwork: p.paperwork, contactName: p.contact.name, sender: me.name, link });
+                              notes: p.pkg && p.pkg.included, exclusions: p.pkg && p.pkg.exclusions, covers: p.covers, price, terms, paperwork: p.paperwork, contactName: p.contact.name, sender: me.name, link });
   const via = [], errors = [], got = {};
   if (p.demo) via.push('practice');
   else {

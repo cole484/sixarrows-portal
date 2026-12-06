@@ -39,7 +39,7 @@ export function paperworkAsks(codes = []) {
 const list = (xs) => xs.length < 2 ? xs.join('') : xs.slice(0, -1).join(', ') + ' and ' + xs[xs.length - 1];
 
 // The two messages. `link` is the work order page.
-export function buildMessages({ task, job, address, start, end, scope = [], price, terms, paperwork = [], contactName, sender, link }) {
+export function buildMessages({ task, job, address, start, end, scope = [], notes, exclusions, covers, price, terms, paperwork = [], contactName, sender, link }) {
   const j = jobLabel(job), when = dates(start, end), hi = firstName(contactName);
   const steps = scope.map((s) => clean(String(s).replace(/^Step:\s*/, ''))).filter(Boolean);
   const subject = clean(`Work order: ${task}, ${j} job, ${when}`);
@@ -52,7 +52,11 @@ export function buildMessages({ task, job, address, start, end, scope = [], pric
     `Dates: ${when}`,
     price ? `Price: ${money(price)}, as we discussed${terms ? `. Terms: ${clean(terms)}` : ''}` : 'Price: please enter your price when you confirm.',
   ];
+  // one price per budget line: say so when the line pays for more than this visit
+  if (price && covers && /which also pays for/.test(covers)) lines.push(`That price covers ${clean(covers.replace(', which also pays for', ', including'))}.`);
   if (steps.length) lines.push('', 'Scope, and what done looks like:', ...steps.map((s) => `  * ${s}`));
+  if (notes) lines.push('', 'Notes: ' + clean(notes));
+  if (exclusions) lines.push('', 'Not included: ' + clean(exclusions));
   if (paperwork.length) lines.push('', `Before you start we also need ${list(paperwork)}. This is the same for every job you do with us. Reply to this email with it attached, or have your agent send it.`);
   lines.push('', price
     ? `Please confirm the dates, the price and how you'll bill for it here: ${link}`
