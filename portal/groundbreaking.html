@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blueprint to Groundbreaking | Six Arrows</title>
+<link rel="stylesheet" href="style.css">
+<style>
+.bg { max-width: 68rem; margin: 0 auto; }
+.bg h1,.bg h2,.bg h3 { line-height: 1.15; }
+.bg p { line-height: 1.55; }
+.bg .bg-actions { display:flex; flex-wrap:wrap; gap:.75rem; margin:1rem 0; }
+.bg .bg-actions a,.bg button { color:inherit; background:transparent; border:1px solid currentColor; border-radius:.375rem; padding:.5rem .75rem; font:inherit; cursor:pointer; text-decoration:none; }
+.bg .bg-tracks { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem; }
+.bg .bg-card { border:1px solid var(--border, #a9aa9c); border-radius:.75rem; padding:1rem; min-width:0; }
+.bg ol { padding-left:1.35rem; }
+.bg li { margin-bottom:1.15rem; }
+.bg dl { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.5rem; margin-top:.65rem; }
+.bg dt { font-size:.82rem; font-weight:650; overflow-wrap:anywhere; }
+.bg dd { margin:0; width:100%; min-height:1.2em; border-bottom:1px solid currentColor; color:inherit; font-size:0; }
+.bg-legend { background:rgba(0,0,0,.04); border-radius:.5rem; padding:.65rem .85rem; margin:.5rem 0 1rem; font-size:.9rem; }
+.bg-legend strong { font-weight:650; }
+.bg-summary { margin-top:1rem; }
+@media(max-width:680px) { .bg .bg-tracks { grid-template-columns:minmax(0,1fr); } }
+@media print {
+ .sidebar,.topbar,.mobile-nav,.bg-actions,.bg-print-note,#confetti-canvas { display:none!important; }
+ .shell,.main-wrap,.page-content { display:block!important; padding:0!important; margin:0!important; }
+ .bg { color:black; }
+ .bg .bg-card { padding:.4rem .8rem; break-inside:auto; }
+ .bg li { break-inside:avoid; }
+ .bg-legend { background:transparent; border:1px solid black; }
+}
+</style>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</head>
+<body>
+<template id="groundbreaking-content">
+  <main class="bg">
+    <header>
+      <h1>Blueprint to Groundbreaking</h1>
+      <p>Once your Blueprint is complete, use these two parallel tracks to get the site and utilities ready while you wait for financing or construction to begin. This is a planning worksheet, not an authorization to spend or start work &mdash; confirm requirements, costs and lead times with the local providers, and wait for Six Arrows to release each item before you schedule anything.</p>
+      <div class="bg-actions">
+        <button id="groundbreaking-print" type="button">Print blank worksheet</button>
+        <a href="roadmap.html">Selections Roadmap</a>
+        <a href="selections.html">Selections</a>
+      </div>
+      <p class="bg-print-note">This is a blank worksheet. Nothing entered on a printed copy is saved to the portal.</p>
+      <div class="bg-legend">
+        <strong>Cost conventions.</strong> Write <strong>TBD</strong> when the provider has not quoted yet,
+        <strong>$0</strong> when there is no charge, and <strong>N/A</strong> when the step does not apply to this project.
+        These three mean different things &mdash; keep them distinct on the sheet.
+      </div>
+      <h2>Project worksheet</h2>
+      <dl>
+        <div><dt>Project</dt><dd>________________</dd></div>
+        <div><dt>As of</dt><dd>________________</dd></div>
+      </dl>
+    </header>
+
+    <div class="bg-tracks">
+      <section class="bg-card">
+        <h2>1. Wastewater and water</h2>
+        <ol>
+          <li>
+            <h3>Perc test holes</h3>
+            <p>Confirm the lot uses septic and the evaluator&rsquo;s hole locations before authorizing digging.</p>
+            <dl>
+              <div><dt>Provider</dt><dd>________________</dd></div>
+              <div><dt>Responsible party</dt><dd>________________</dd></div>
+              <div><dt>Cost</dt><dd>________________</dd></div>
+              <div><dt>Lead time</dt><dd>________________</dd></div>
+              <div><dt>Prerequisite</dt><dd>________________</dd></div>
+              <div><dt>Next action</dt><dd>________________</dd></div>
+            </dl>
+          </li>
+          <li>
+            <h3>Site evaluation</h3>
+            <p>Use the test holes for the on-site evaluation; confirm the allowed system and any limits.</p>
+            <dl>
+              <div><dt>Provider</dt><dd>________________</dd></div>
+              <div><dt>Responsible party</dt><dd>________________</dd></div>
+              <div><dt>Cost</dt><dd>________________</dd></div>
+              <div><dt>Lead time</dt><dd>________________</dd></div>
+              <div><dt>Prerequisite</dt><dd>________________</dd></div>
+              <div><dt>Next action</dt><dd>________________</dd></div>
+            </dl>
+          </li>
+          <li>
+            <h3>Septic permit or sewer tap</h3>
+            <p>Choose one path. For septic, submit the evaluation and permit application. For public sewer, confirm service and the tap with the utility instead; skip the septic-only steps.</p>
+            <dl>
+              <div><dt>Provider</dt><dd>________________</dd></div>
+              <div><dt>Responsible party</dt><dd>________________</dd></div>
+              <div><dt>Cost</dt><dd>________________</dd></div>
+              <div><dt>Lead time</dt><dd>________________</dd></div>
+              <div><dt>Prerequisite</dt><dd>________________</dd></div>
+              <div><dt>Next action</dt><dd>________________</dd></div>
+            </dl>
+          </li>
+          <li>
+            <h3>Plumbing permit</h3>
+            <p>Confirm the wastewater approval or tap requirement first, then have the plumbing permit issued.</p>
+            <dl>
+              <div><dt>Provider</dt><dd>________________</dd></div>
+              <div><dt>Responsible party</dt><dd>________________</dd></div>
+              <div><dt>Cost</dt><dd>________________</dd></div>
+              <div><dt>Lead time</dt><dd>________________</dd></div>
+              <div><dt>Prerequisite</dt><dd>________________</dd></div>
+              <div><dt>Next action</dt><dd>________________</dd></div>
+            </dl>
+          </li>
+          <li>
+            <h3>Water meter</h3>
+            <p>Confirm the plumbing permit and utility requirements, then request the meter and installation date.</p>
+            <dl>
+              <div><dt>Provider</dt><dd>________________</dd></div>
+              <div><dt>Responsible party</dt><dd>________________</dd></div>
+              <div><dt>Cost</dt><dd>________________</dd></div>
+              <div><dt>Lead time</dt><dd>________________</dd></div>
+              <div><dt>Prerequisite</dt><dd>________________</dd></div>
+              <div><dt>Next action</dt><dd>________________</dd></div>
+            </dl>
+          </li>
+        </ol>
+      </section>
+
+      <section class="bg-card">
+        <h2>2. Staking and electrical service</h2>
+        <ol>
+          <li>
+            <h3>House staking</h3>
+            <p>Stake the house footprint first. Confirm driveway and proposed meter locations on site.</p>
+            <dl>
+              <div><dt>Provider</dt><dd>________________</dd></div>
+              <div><dt>Responsible party</dt><dd>________________</dd></div>
+              <div><dt>Cost</dt><dd>________________</dd></div>
+              <div><dt>Lead time</dt><dd>________________</dd></div>
+              <div><dt>Prerequisite</dt><dd>________________</dd></div>
+              <div><dt>Next action</dt><dd>________________</dd></div>
+            </dl>
+          </li>
+          <li>
+            <h3>Electric route review</h3>
+            <p>After staking, walk the route with the utility and confirm crossing, pole, conduit, trench and meter requirements.</p>
+            <dl>
+              <div><dt>Provider</dt><dd>________________</dd></div>
+              <div><dt>Responsible party</dt><dd>________________</dd></div>
+              <div><dt>Cost</dt><dd>________________</dd></div>
+              <div><dt>Lead time</dt><dd>________________</dd></div>
+              <div><dt>Prerequisite</dt><dd>________________</dd></div>
+              <div><dt>Next action</dt><dd>________________</dd></div>
+            </dl>
+          </li>
+          <li>
+            <h3>Electrical service release</h3>
+            <p>Record the utility scope, fees and prerequisites. Six Arrows releases the service only after the required approvals, access and utility paperwork are in place.</p>
+            <dl>
+              <div><dt>Provider</dt><dd>________________</dd></div>
+              <div><dt>Responsible party</dt><dd>________________</dd></div>
+              <div><dt>Cost</dt><dd>________________</dd></div>
+              <div><dt>Lead time</dt><dd>________________</dd></div>
+              <div><dt>Prerequisite</dt><dd>________________</dd></div>
+              <div><dt>Next action</dt><dd>________________</dd></div>
+            </dl>
+          </li>
+        </ol>
+      </section>
+    </div>
+
+    <section class="bg-card bg-summary">
+      <h2>Before releasing work</h2>
+      <dl>
+        <div><dt>First action &middot; who owns it</dt><dd>________________</dd></div>
+        <div><dt>Early approved costs (amount and approved by)</dt><dd>________________</dd></div>
+        <div><dt>Release conditions &middot; what is still on hold</dt><dd>________________</dd></div>
+        <div><dt>Next check-in (owner and date)</dt><dd>________________</dd></div>
+      </dl>
+    </section>
+  </main>
+</template>
+<script>
+(() => {
+  const template = document.getElementById('groundbreaking-content');
+  if (!mountLayout('groundbreaking', 'Blueprint to Groundbreaking', template.innerHTML, {})) return;
+  document.getElementById('groundbreaking-print').addEventListener('click', () => window.print());
+})();
+</script>
+</body>
+</html>
