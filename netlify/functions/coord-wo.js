@@ -11,7 +11,11 @@
 //                                             (and anything on the practice job) goes to the
 //                                             person sending, at test_email / test_phone.
 //     GET  ?pending=1                         replies waiting for approval
-//     POST {action: 'review', id, decision: 'approve' | 'decline', tell_sub?, note?}
+//     POST {action: 'review', id, decision: 'approve' | 'decline' | 'not_an_answer', tell_sub?, note?,
+//           start?, end?, our_price?}     a reply by text or email has no dates in it:
+//                                         Cole types the dates they gave (start/end) and
+//                                         says whether they agreed our price (our_price).
+//                                         'not_an_answer' puts it back to chasing.
 //                                             owner or PM. Approving books the visit on the
 //                                             dates in the reply, accepts the price, and
 //                                             (tell_sub) sends "you're booked". A price that
@@ -235,11 +239,24 @@ export const handler = async (event) => {
       const r = await db().query(`select w.id, w.task_id, w.state, w.is_test, w.start_on::text, w.end_on::text, w.answer_start::text, w.answer_end::text,
                                     w.answered_by, w.answered_at, w.answer_note, w.price_offered, w.terms_offered, w.quoted_already, w.price_proposed,
                                     t.name as task, j.name as job, j.is_demo, s.legal_name as sub
+                                  , w.replied_at, w.terms_proposed, w.nudges_sent, w.sent_via,
+                                    (select coalesce(json_agg(json_build_object('channel', i.channel, 'body', i.body, 'at', i.received_at) order by i.received_at), '[]')
+                                       from coord.inbound_messages i where i.work_order_id = w.id and i.handled_at is null) as said
                                   from coord.work_orders w join coord.tasks t on t.id = w.task_id join coord.jobs j on j.id = w.job_id
                                   left join coord.subcontractors s on s.id = w.sub_id
-                                  where w.state in ('accepted', 'counter') and w.answered_at is not null and w.reviewed_at is null
-                                  order by w.answered_at`);
-      return json(200, { replies: r.rows, may_review: may(me, 'approve_wo_reply'), may_price: may(me, 'accept_wo_price') });
+                                  where w.reviewed_at is null and (
+                                        (w.state in ('accepted', 'counter') and w.answered_at is not null)
+                                     or (w.state in ('open', 'opened') and w.replied_at is not null))
+                                  order by coalesce(w.answered_at, w.replied_at)`);
+      const calls = await db().query(`select w.id, w.task_id, w.is_test, w.sent_at, w.opened_at, w.nudges_sent, w.escalated_at, w.chase_paused,
+                                        w.start_on::text, w.end_on::text, t.name as task, j.name as job, j.is_demo, s.legal_name as sub,
+                                        (select sc.phone_e164 from coord.sub_contacts sc where sc.sub_id = w.sub_id and sc.phone_e164 is not null
+                                          order by sc.is_primary desc limit 1) as phone
+                                      from coord.work_orders w join coord.tasks t on t.id = w.task_id join coord.jobs j on j.id = w.job_id
+                                      left join coord.subcontractors s on s.id = w.sub_id
+                                      where w.escalated_at is not null and w.state in ('open', 'opened') and w.answered_at is null and w.replied_at is null
+                                      order by w.escalated_at`);
+      return json(200, { replies: r.rows, calls: calls.rows, may_review: may(me, 'approve_wo_reply'), may_price: may(me, 'accept_wo_price') });
     }
     if (event.httpMethod === 'GET') {
       need(/^[0-9a-f-]{36}$/i.test(qs.task || ''), 'Which task?');
@@ -248,7 +265,7 @@ export const handler = async (event) => {
                                     w.sent_at, w.sent_via, w.price_proposed, w.paperwork_asked,
                                     w.price_offered, w.terms_offered, w.quoted_already, w.commitment_id, c.status as price_status,
                                     c.budget_line_id as price_line, w.is_test, w.reviewed_at, w.reviewed_by, w.review_decision, w.confirm_via,
-                                    w.email_to, w.text_to
+                                    w.email_to, w.text_to, w.nudges_sent, w.last_nudge_at, w.chase_paused, w.replied_at, w.escalated_at
                                   from coord.work_orders w left join coord.subcontractors s on s.id = w.sub_id
                                   left join coord.commitments c on c.id = w.commitment_id
                                   where w.task_id = $1 order by w.created_at desc`, [qs.task]);
@@ -328,7 +345,7 @@ async function notifyReply(woId, origin) {
 async function review(event, me, b) {
   need(may(me, 'approve_wo_reply'), `Your role (${me.role}) can't approve replies`, 403);
   need(/^[0-9a-f-]{36}$/i.test(b.id || ''), 'Which reply?');
-  need(['approve', 'decline'].includes(b.decision), 'Approve or decline?');
+  need(['approve', 'decline', 'not_an_answer'].includes(b.decision), 'Approve or decline?');
   const note = String(b.note || '').trim().slice(0, 500) || null;
   const r = await tx(async (c) => {
     const w = (await c.query(`select w.*, w.start_on::text as s, w.end_on::text as e, w.answer_start::text as a_s, w.answer_end::text as a_e,
@@ -337,13 +354,32 @@ async function review(event, me, b) {
                                 left join coord.subcontractors s on s.id = w.sub_id left join coord.commitments cm on cm.id = w.commitment_id
                                where w.id = $1 for update of w`, [b.id])).rows[0];
     need(w, 'No such reply');
-    need(['accepted', 'counter'].includes(w.state) && w.answered_at, 'The sub has not answered yet');
+    // a reply by text or email, not on the link: no dates or price in it
+    const plain = ['open', 'opened'].includes(w.state) && !!w.replied_at && !w.answered_at;
+    need((['accepted', 'counter'].includes(w.state) && w.answered_at) || plain, 'The sub has not answered yet');
     need(!w.reviewed_at, 'Already ' + (w.review_decision || 'reviewed') + ' by ' + (w.reviewed_by || 'someone'));
-    const newPrice = w.price_offered != null && !(w.price_proposed != null && Math.abs(Number(w.price_proposed) - Number(w.price_offered)) < 0.005);
+    const handled = (as) => c.query(`update coord.inbound_messages set handled_at = now(), handled_by = $2, handled_as = $3 where work_order_id = $1 and handled_at is null`, [w.id, me.name, as]);
+    if (b.decision === 'not_an_answer') {
+      need(plain, 'Only a text or email reply can be put back to chasing');
+      await handled('not_an_answer');
+      await c.query('update coord.work_orders set replied_at = null where id = $1', [w.id]);
+      await c.query(`insert into coord.action_log (actor, action, job_id, task_id, sub_id, person_id, payload) values ($1, 'work_order_reply_not_answer', $2, $3, $4, $5, $6)`,
+                    [me.role === 'owner' ? 'cole' : 'pm', w.job_id, w.task_id, w.sub_id, me.id, JSON.stringify({ by: me.name, summary: 'Not an answer: chasing again' })]);
+      return { w, plainBack: true };
+    }
+    const DATE_ = /^\d{4}-\d{2}-\d{2}$/;
+    if (plain && b.decision === 'approve') {
+      need(DATE_.test(b.start || ''), 'Put in the start date they gave you');
+      if (b.end) need(DATE_.test(b.end) && b.end >= b.start, 'The finish date is before the start');
+    }
+    // their price, if they gave one on the link; by text, only "our price" if Cole says they agreed it
+    if (plain && b.our_price && w.price_proposed != null) w.price_offered = w.price_proposed;
+    const newPrice = !plain && w.price_offered != null && !(w.price_proposed != null && Math.abs(Number(w.price_proposed) - Number(w.price_offered)) < 0.005);
     if (b.decision === 'approve' && newPrice && !w.is_test) need(may(me, 'accept_wo_price'), 'Their price is not the one we sent. Cole approves a new price.', 403);
-    const start = w.a_s || w.s, end = w.a_e || w.e || start;
+    const start = plain ? b.start : (w.a_s || w.s), end = plain ? (b.end || b.start) : (w.a_e || w.e || start);
     if (b.decision === 'decline') {
-      await c.query(`update coord.work_orders set reviewed_at = now(), reviewed_by = $2, review_decision = 'declined', review_note = $3 where id = $1`, [w.id, me.name, note]);
+      await c.query(`update coord.work_orders set reviewed_at = now(), reviewed_by = $2, review_decision = 'declined', review_note = $3, chase_paused = true where id = $1`, [w.id, me.name, note]);
+      await handled('declined');
       if (!w.is_test && w.commitment_id && w.price_status === 'proposed') await c.query(`update coord.commitments set status = 'void' where id = $1`, [w.commitment_id]);
     } else {
       need(start, 'No dates in the reply');
@@ -353,14 +389,31 @@ async function review(event, me, b) {
         await c.query(`update coord.tasks set confirmed_start = $2, confirmed_end = $3,
                          board_fields = (select array(select distinct x from unnest(board_fields || array['confirmed_start','confirmed_end']) x)) where id = $1`,
                       [w.task_id, start, end]);
-        if (w.commitment_id && w.price_status === 'proposed') {
+        // by text: Cole says they agreed the price we sent, so it is recorded as agreed
+        if (plain && b.our_price && w.price_proposed != null) {
+          const ln = w.budget_line_id;
+          if (ln) await c.query(`update coord.commitments set status = 'superseded' where budget_line_id = $1 and status = 'accepted'`, [ln]);
+          else await c.query(`update coord.commitments set status = 'superseded' where task_id = $1 and status = 'accepted'`, [w.task_id]);
+          const cid = (await c.query(`insert into coord.commitments (job_id, task_id, sub_id, budget_line_id, amount, payment_terms, status, vendor, note, accepted_by, accepted_at)
+                                      select $1, t.id, $3, t.budget_line_id, $4, $5, 'accepted', s.legal_name, $6, $7, now()
+                                        from coord.tasks t left join coord.subcontractors s on s.id = $3 where t.id = $2 returning id`,
+                                     [w.job_id, w.task_id, w.sub_id, w.price_proposed, w.terms_proposed, 'From the work order: our price, agreed by reply',
+                                      `${me.name} (they agreed our price by reply)`])).rows[0].id;
+          await c.query('update coord.work_orders set commitment_id = $2, price_offered = $3 where id = $1', [w.id, cid, w.price_proposed]);
+        } else if (w.commitment_id && w.price_status === 'proposed') {
           if (w.budget_line_id) await c.query(`update coord.commitments set status = 'superseded' where budget_line_id = $1 and status = 'accepted'`, [w.budget_line_id]);
           else await c.query(`update coord.commitments set status = 'superseded' where task_id = $1 and status = 'accepted'`, [w.task_id]);
           await c.query(`update coord.commitments set status = 'accepted', accepted_by = $2, accepted_at = now() where id = $1`,
                         [w.commitment_id, `${me.name} (approved the work order reply from ${w.answered_by})`]);
         }
       }
-      await c.query(`update coord.work_orders set state = 'accepted', start_on = $4, end_on = $5, reviewed_at = now(), reviewed_by = $2, review_decision = 'approved', review_note = $3
+      if (plain && !w.is_test) {
+        const cur = (await c.query(`select id, state from coord.scope_packages where task_id = $1 and state <> 'superseded' order by version desc limit 1`, [w.task_id])).rows[0];
+        if (cur && cur.state !== 'acknowledged') await c.query(`update coord.scope_packages set state = 'acknowledged', acknowledged_at = now() where id = $1`, [cur.id]);
+      }
+      await handled('booked');
+      await c.query(`update coord.work_orders set state = 'accepted', start_on = $4, end_on = $5, reviewed_at = now(), reviewed_by = $2, review_decision = 'approved', review_note = $3,
+                       answered_at = coalesce(answered_at, now()), answered_by = coalesce(answered_by, 'by reply'), answer_start = coalesce(answer_start, $4), answer_end = coalesce(answer_end, $5)
                       where id = $1`, [w.id, me.name, note, start, end]);
     }
     await c.query(`insert into coord.action_log (actor, action, job_id, task_id, sub_id, person_id, payload) values ($1, $2, $3, $4, $5, $6, $7)`,
@@ -369,6 +422,7 @@ async function review(event, me, b) {
                                     summary: (b.decision === 'approve' ? 'Approved ' : 'Declined ') + (w.sub || 'the sub') + "'s reply" })]);
     return { w, start, end };
   });
+  if (r.plainBack) return { ok: true, summary: 'Back to chasing. The next nudge goes on the next work day.' };
   const { w, start, end } = r;
   if (b.decision === 'decline')
     return { ok: true, summary: 'Declined. Nothing was sent to ' + (w.sub || 'the sub') + ': give them a call. The visit is back to needing a booking.' };

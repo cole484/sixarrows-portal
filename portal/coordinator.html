@@ -184,7 +184,18 @@ svg { max-width: 24px; max-height: 24px }
 .lu-test .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px } .lu-test label { display: grid; gap: 4px; font-size: 13px; color: var(--muted) }
 .lu-test input { width: 100%; min-width: 0; min-height: 44px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface) }
 .lu-again[open] { gap: 12px }
-.replies .reply-list { display: grid; gap: 10px }
+.replies .reply-list { display: grid; gap: 10px } .replies h2 + .reply-list + h2 { margin-top: 18px }
+.reply blockquote.said { margin: 0; padding: 8px 12px; border-left: 3px solid var(--sage); background: var(--bg); border-radius: 0 10px 10px 0; font-size: 15px; white-space: pre-wrap; overflow-wrap: anywhere }
+.reply .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px } .reply label:not(.tick) { display: grid; gap: 4px; font-size: 13px; color: var(--muted) }
+.reply input[type=date] { width: 100%; min-width: 0; min-height: 44px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); -webkit-appearance: none; appearance: none }
+.reply .btn.quiet { background: none; border: 0; color: var(--muted); font-size: 14px; min-height: 36px }
+.reply.call { border-color: var(--bad) } .reply .row a.btn { flex: 1; display: inline-flex; align-items: center; justify-content: center; text-decoration: none }
+.chase-body { display: grid; gap: 10px }
+.chase-state { display: grid; gap: 2px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface) }
+.chase-state.on { border-color: var(--ok) } .chase-state span { color: var(--muted); font-size: 13px }
+.chase-words { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--surface); display: grid; gap: 6px }
+.chase-words summary { font-weight: 600; cursor: pointer } .chase-words small { color: var(--muted); margin-top: 6px }
+.chase-words pre { margin: 0; white-space: pre-wrap; font: 14px/1.45 var(--f-body); background: var(--bg); padding: 8px 10px; border-radius: 8px; overflow-wrap: anywhere }
 .reply { border: 1px solid var(--warn); border-radius: 14px; background: var(--surface); padding: 12px 14px; display: grid; gap: 8px }
 .reply.test { border-style: dashed }
 .reply .rt { display: flex; gap: 8px; align-items: center; font-size: 16px }
@@ -1364,6 +1375,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
 
     const lib = RES.snapshot.library || {};
     wrap.append(el("p", "note", "Run of " + fmtY(RES.snapshot.generated) + " · library " + (lib.id || "") + " · " + (lib.task_count || "") + " tasks"));
+    chaseSection(wrap);
     clientLinksSection(wrap);
     const me = RES.me || {};
     const acct = el("section", "sec"); acct.append(el("h2", null, "You"));
@@ -2063,12 +2075,69 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     if (!can("scope_sent")) return sec;
     pendingReplies().then((d) => {
       const rs = d.replies.filter((x) => !taskId || x.task_id === taskId);
-      if (!rs.length) return;
-      sec.hidden = false;
-      const h = el("h2", null, "Replies to approve"); h.append(el("small", null, String(rs.length))); sec.append(h);
-      const list = el("div", "reply-list"); rs.forEach((w) => list.append(replyCard(w, d, !taskId))); sec.append(list);
+      const cs = (d.calls || []).filter((x) => !taskId || x.task_id === taskId);
+      if (rs.length) {
+        const h = el("h2", null, "Replies to approve"); h.append(el("small", null, String(rs.length))); sec.append(h);
+        const list = el("div", "reply-list"); rs.forEach((w) => list.append((w.said || []).length && !w.answered_at ? plainReplyCard(w, d, !taskId) : replyCard(w, d, !taskId))); sec.append(list);
+      }
+      if (cs.length) {
+        const h = el("h2", null, "Needs a call"); h.append(el("small", null, String(cs.length))); sec.append(h);
+        const list = el("div", "reply-list"); cs.forEach((w) => list.append(callCard(w, !taskId))); sec.append(list);
+      }
+      sec.hidden = !rs.length && !cs.length;
     }).catch(() => {});
     return sec;
+  }
+  // A reply by text or email: their words, and the date they gave, typed in.
+  function plainReplyCard(w, d, showTask) {
+    const c = el("div", "reply" + (w.is_test || w.is_demo ? " test" : ""));
+    const t = el("div", "rt");
+    if (w.is_test || w.is_demo) t.append(el("span", "tag", w.is_test ? "Test" : "Practice"));
+    const ch = [...new Set(w.said.map((x) => x.channel))].join(" and ");
+    t.append(el("b", null, (w.sub || "Sub") + " replied by " + ch)); c.append(t);
+    if (showTask) { const a = el("button", "linkish", w.task + " · " + short(w.job)); a.type = "button"; a.addEventListener("click", () => openTask(w.task_id)); c.append(a); }
+    w.said.forEach((x) => c.append(el("blockquote", "said", x.body || "(no words)")));
+    c.append(el("p", "note", "We asked for " + fmt(w.start_on) + (w.end_on && w.end_on !== w.start_on ? " to " + fmt(w.end_on) : "") + ". Chasing has stopped while you look at this."));
+    if (!d.may_review) { c.append(el("p", "note", "Cole or a PM approves this.")); return c; }
+    const ds = el("input"); ds.type = "date"; ds.id = "rs-" + w.id; ds.value = w.start_on || "";
+    const de = el("input"); de.type = "date"; de.id = "re-" + w.id; de.value = w.end_on || w.start_on || "";
+    const l1 = el("label", null, "Start they gave"); l1.append(ds); const l2 = el("label", null, "Finish"); l2.append(de);
+    const pair = el("div", "pair"); pair.append(l1, l2); c.append(pair);
+    let agreed = null;
+    if (w.price_proposed != null) { const l = el("label", "tick"); agreed = el("input"); agreed.type = "checkbox"; agreed.id = "rp-" + w.id;
+      l.append(agreed, document.createTextNode("They agreed our price, " + fmtMoney(w.price_proposed))); c.append(l); }
+    const tl = el("label", "tick"); const tick = el("input"); tick.type = "checkbox"; tick.checked = true; tick.id = "tell-" + w.id;
+    tl.append(tick, document.createTextNode(w.is_test || w.is_demo ? "Send the “you're booked” message (it comes to you)" : "Tell " + (w.sub || "them") + " they're booked")); c.append(tl);
+    const ok = el("button", "btn primary", "Book these dates"); ok.type = "button";
+    const no = el("button", "btn", "Not an answer, keep chasing"); no.type = "button";
+    const dec = el("button", "btn quiet", "Decline, I'll call them"); dec.type = "button";
+    const act = async (decision) => {
+      [ok, no, dec].forEach((x) => { x.disabled = true; });
+      try { const out = await staffCall("coord-wo", "POST", "", { action: "review", id: w.id, decision, tell_sub: tick.checked,
+              start: ds.value, end: de.value, our_price: !!(agreed && agreed.checked) });
+            toast(out.summary, (out.errors || []).length > 0); repliesP = null; prepCache = {}; await load(); }
+      catch (x) { toast(x.message, true); [ok, no, dec].forEach((y) => { y.disabled = false; }); }
+    };
+    ok.addEventListener("click", () => act("approve")); no.addEventListener("click", () => act("not_an_answer"));
+    dec.addEventListener("click", () => { if (confirm("Decline? Nothing is sent to the sub and chasing stops; you call them.")) act("decline"); });
+    const r = el("div", "row"); r.append(ok, no); c.append(r, dec);
+    return c;
+  }
+  // Silence: the chaser has given this one to you.
+  function callCard(w, showTask) {
+    const c = el("div", "reply call" + (w.is_test || w.is_demo ? " test" : ""));
+    const t = el("div", "rt");
+    if (w.is_test || w.is_demo) t.append(el("span", "tag", w.is_test ? "Test" : "Practice"));
+    t.append(el("b", null, (w.sub || "Sub") + " hasn't answered")); c.append(t);
+    if (showTask) { const a = el("button", "linkish", w.task + " · " + short(w.job)); a.type = "button"; a.addEventListener("click", () => openTask(w.task_id)); c.append(a); }
+    c.append(el("p", "note", "Sent " + fmt(String(w.sent_at).slice(0, 10)) + " · " + w.nudges_sent + " nudge" + (w.nudges_sent === 1 ? "" : "s") + " · "
+      + (w.opened_at ? "opened the link" : "never opened the link") + (w.chase_paused ? " · chasing stopped" : " · still nudging every work day")));
+    const r = el("div", "row");
+    if (w.phone) { const a = el("a", "btn primary", "Call " + w.phone.replace(/^\+1(\d{3})(\d{3})(\d{4})$/, "($1) $2-$3")); a.href = "tel:" + w.phone; r.append(a); }
+    const p = el("button", "btn", w.chase_paused ? "Start chasing again" : "Stop chasing"); p.type = "button";
+    p.addEventListener("click", async () => { try { toast((await staffCall("coord-chase", "POST", "", { action: w.chase_paused ? "resume" : "pause", id: w.id })).summary); repliesP = null; await load(); } catch (x) { toast(x.message, true); } });
+    r.append(p); c.append(r);
+    return c;
   }
   function replyCard(w, d, showTask) {
     const c = el("div", "reply" + (w.is_test || w.is_demo ? " test" : ""));
@@ -2332,6 +2401,17 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
                  el("div", "m", "Dates offered: " + fmt(cur.start_on) + (cur.end_on && cur.end_on !== cur.start_on ? " to " + fmt(cur.end_on) : "") +
                    (cur.state === "counter" ? " · they proposed " + fmt(cur.answer_start) + (cur.answer_end !== cur.answer_start ? " to " + fmt(cur.answer_end) : "") : "") +
                    (cur.answered_by ? " · " + cur.answered_by : "") + (cur.answer_note ? " · “" + cur.answer_note + "”" : "")));
+        if (cur.sent_at && ["open", "opened"].includes(cur.state)) {
+          const ch = cur.replied_at ? "They replied: see Replies to approve above" : cur.chase_paused ? "Chasing stopped"
+            : (cur.nudges_sent ? "Nudged " + cur.nudges_sent + " time" + (cur.nudges_sent === 1 ? "" : "s") + (cur.last_nudge_at ? ", last " + fmt(String(cur.last_nudge_at).slice(0, 10)) : "") + ". " : "")
+              + "Nudging every work day until they answer" + (cur.escalated_at ? " · you were told to call" : "");
+          c.append(el("div", "m", ch));
+          if (!cur.replied_at && can("scope_sent")) {
+            const pb = el("button", "mini", cur.chase_paused ? "Start chasing again" : "Stop chasing"); pb.type = "button"; pb.style.marginTop = "6px";
+            pb.addEventListener("click", async () => { try { toast((await staffCall("coord-chase", "POST", "", { action: cur.chase_paused ? "resume" : "pause", id: cur.id })).summary); render(); if (desk()) renderPanel(); } catch (x) { toast(x.message, true); } });
+            c.append(pb);
+          }
+        }
         if (cur.sent_at) c.append(el("div", "m", "Sent " + fmt(String(cur.sent_at).slice(0, 10)) + " by " + (cur.sent_via || []).join(" and ")
           + (cur.price_proposed ? " · our price $" + Number(cur.price_proposed).toLocaleString("en-US") : "")
           + ((cur.paperwork_asked || []).length ? " · asked for " + cur.paperwork_asked.join(" and ") : "")));
@@ -2374,6 +2454,53 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
       box.append(mk);
     }).catch((x) => box.replaceChildren(el("div", "item", x.message)));
     return sec;
+  }
+
+  // ========================================================== chasing subs
+  // Cole, Dec 22: a nudge every work day until a sub answers. Real subs are
+  // nudged only once Cole approves this exact wording here.
+  function chaseSection(wrap) {
+    if (!can("scope_sent")) return;
+    const sec = el("section", "sec chase"); sec.append(el("h2", null, "Chasing subs"));
+    const body = el("div", "chase-body"); body.append(el("p", "note", "Loading…")); sec.append(body); wrap.append(sec);
+    staffCall("coord-chase", "GET", "").then((d) => {
+      body.replaceChildren();
+      const st = el("div", "chase-state " + (d.approved ? "on" : "off"));
+      st.append(el("b", null, d.approved ? "On: subs who haven't answered get a nudge every work day" : "Off: nothing goes to a sub until you approve the wording below"),
+                el("span", null, d.approved && d.grant ? "Approved by " + d.grant.granted_by + " " + fmt(String(d.grant.granted_at).slice(0, 10)) : "Tests and the practice job are nudged anyway: they come to you."));
+      body.append(st);
+      if (d.kill_switch) body.append(el("p", "note bad", "The kill switch is on: nothing goes to any sub."));
+      body.append(el("p", "note", "Weekdays except holidays, 9am to 5pm Central, by the same text and email the work order went by. It stops the moment they answer on the link or reply to a text or email. After "
+        + d.rules.callAfterWorkDays + " work days of silence you're told they need a call, and the nudges keep going. When the dates arrive with no answer, it stops."));
+      if (d.now && d.now.email_replies && d.now.email_replies.skipped && d.now.email_replies.skipped !== "preview") body.append(el("p", "note bad", d.now.email_replies.skipped));
+      const words = el("details", "chase-words"); words.open = !d.approved;
+      words.append(el("summary", null, "The wording (Joe at Fields Drywall, as an example)"));
+      ["First nudge", "Second (they had opened it)", "Third and after"].forEach((label, i) => {
+        words.append(el("small", null, label + ": text"), el("pre", "txt", d.wording[i].text), el("small", null, label + ": email"), el("pre", "mail", d.wording[i].email));
+      });
+      words.append(el("small", null, "To you, when they need a call"), el("pre", "mail", d.call.text));
+      body.append(words);
+      if (d.may_approve) {
+        const b = el("button", "btn block" + (d.approved ? "" : " primary"), d.approved ? "Stop automatic nudges" : "Approve this wording and start nudging");
+        b.type = "button";
+        b.addEventListener("click", async () => {
+          if (!d.approved && !confirm("From now on, subs who haven't answered a work order get these messages every work day. Approve?")) return;
+          try { toast((await staffCall("coord-chase", "POST", "", { action: d.approved ? "stop_wording" : "approve_wording" })).summary); render(); } catch (x) { toast(x.message, true); }
+        });
+        body.append(b);
+      }
+      const list = (d.now && d.now.work_orders) || [];
+      if (list.length) {
+        const l = el("div", "list"); l.append(el("div", "conn-h", "Out now"));
+        list.forEach((x) => {
+          const it = el("button", "item"); it.type = "button"; const m = el("div", "main");
+          m.append(el("div", "t", (x.test ? "Test · " : x.practice ? "Practice · " : "") + (x.sub || "Sub") + " · " + x.task),
+                   el("div", "m", (x.nudges ? x.nudges + " nudge" + (x.nudges === 1 ? "" : "s") + " · " : "") + (x.held ? x.held : x.why === "due" ? "nudge due now" : x.why) + (x.next && x.why !== "due" ? " · next " + fmt(x.next) : "")));
+          it.append(m, svg("chev", "chev")); it.addEventListener("click", () => openTask(x.task_id)); l.append(it);
+        });
+        body.append(l);
+      }
+    }).catch((x) => body.replaceChildren(el("p", "note bad", x.message)));
   }
 
   // ========================================================== client links
