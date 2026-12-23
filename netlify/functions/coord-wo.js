@@ -37,7 +37,7 @@ import { sendSms, smsConfigured, quietHoursHold, toE164 } from './lib/sms.js';
 
 // Everything a send needs, and whether it is ready. Blocking checks stop the
 // send; the rest are said out loud (no price yet, paperwork to ask for).
-async function prepare(c, taskId) {
+export async function prepare(c, taskId) {
   const t = (await c.query(
     `select t.id, t.name, t.task_type, t.job_id, t.sub_id, t.budget_line_id, t.confirmed_start::text as cs, t.confirmed_end::text as ce,
             t.forecast_start::text as fs, t.forecast_end::text as fe, j.name as job, j.address, j.location, j.is_demo,

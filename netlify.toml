@@ -5,6 +5,11 @@
 [functions]
   node_bundler = "esbuild"
 
+# The scheduling assistant previews changes with the timeline's own copy of the
+# engine's forward pass, so the function ships with that file.
+[functions."coord-assist-background"]
+  included_files = ["portal/coordinator-timeline.js"]
+
 # PDF to PNG conversion is parked in netlify/functions-pending until the
 # deploy pipeline is confirmed working. It needs the mupdf WASM package
 # and a per-function nft bundler override, both of which were introduced

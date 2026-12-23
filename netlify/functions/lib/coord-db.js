@@ -76,7 +76,7 @@ export const CAN = {
        'scope_sent', 'scope_accepted', 'mark_failed', 'punch',
        'unmark_requested', 'unrelease_site', 'scope_unaccept', 'set_contact_pref',
        'scope_item_add', 'scope_item_edit', 'scope_item_remove', 'scope_notes', 'scope_approve',
-       'approve_wo_reply'],
+       'approve_wo_reply', 'assistant'],
   viewer: [],
 };
 export const may = (me, action) => !!me && (CAN[me.role] === '*' || (CAN[me.role] || []).includes(action));

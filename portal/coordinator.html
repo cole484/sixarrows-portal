@@ -62,7 +62,7 @@ button { cursor: pointer }
 
 /* bottom tabs (phone); a side rail from 760px */
 .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: var(--surface); border-top: 1px solid var(--line);
-        display: grid; grid-template-columns: repeat(4, 1fr); padding: 0 env(safe-area-inset-right, 0px) var(--safe-b) env(safe-area-inset-left, 0px) }
+        display: grid; grid-template-columns: repeat(var(--ntabs, 4), 1fr); padding: 0 env(safe-area-inset-right, 0px) var(--safe-b) env(safe-area-inset-left, 0px) }
 .tabs a { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: var(--tabh);
           color: var(--muted); text-decoration: none; font-size: 11px; font-weight: 600 }
 .tabs a svg { width: 24px; height: 24px }
@@ -191,6 +191,28 @@ svg { max-width: 24px; max-height: 24px }
 .reply .btn.quiet { background: none; border: 0; color: var(--muted); font-size: 14px; min-height: 36px }
 .reply.call { border-color: var(--bad) } .reply .row a.btn { flex: 1; display: inline-flex; align-items: center; justify-content: center; text-decoration: none }
 .chase-body { display: grid; gap: 10px }
+.ask-head { display: grid; gap: 8px; justify-items: start } .ask-convo { display: grid; gap: 18px; margin: 12px 0 }
+.ask-turn { display: grid; gap: 10px }
+.ask-me { justify-self: end; max-width: 88%; background: var(--sage-wash, #e7eee6); border-radius: 14px 14px 4px 14px; padding: 10px 12px; white-space: pre-wrap; overflow-wrap: anywhere }
+.ask-me small { display: block; color: var(--muted); font-size: 12px }
+.ask-working { display: flex; gap: 10px; align-items: center; color: var(--muted) }
+.spin { width: 16px; height: 16px; border: 2px solid var(--line); border-top-color: var(--sage); border-radius: 50%; animation: spin 0.9s linear infinite } @keyframes spin { to { transform: rotate(360deg) } }
+.ask-plan { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface) }
+.ask-plan.test { border-color: var(--warn) } .ask-plan h3 { margin: 6px 0 0; font-size: 14px; color: var(--muted); font-weight: 600 }
+.ask-reply { margin: 0; line-height: 1.5 }
+.ask-item { display: grid; grid-template-columns: 24px 1fr; gap: 10px; align-items: start; padding: 8px 0; border-top: 1px solid var(--line) }
+.ask-item input { width: 20px; height: 20px; margin-top: 2px } .ask-item .t { font-weight: 600 }
+.ask-plan .m { font-size: 13px; color: var(--muted) } .ask-plan .m.bad { color: var(--bad) } .ask-plan .m.warn { color: var(--warn) } .ask-plan .m.ok { color: var(--ok) }
+.ask-problem { border-left: 3px solid var(--warn); background: var(--warn-wash); border-radius: 0 10px 10px 0; padding: 10px 12px; display: grid; gap: 4px }
+.ask-problem .t { font-weight: 600 } .ask-problem .ask-item { border-top-color: rgba(0,0,0,.08) }
+.ask-q ul { margin: 4px 0 0; padding-left: 20px }
+.ask-impact { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; display: grid; gap: 4px } .ask-impact summary { cursor: pointer; font-size: 14px }
+.ask-cost { color: var(--muted) }
+.ask-form { padding: 4px 0 6px; display: grid; gap: 8px }
+.ask-form textarea { width: 100%; min-height: 84px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); padding: 10px 12px; resize: vertical; line-height: 1.45 }
+.ask-form .row { display: flex; gap: 8px } .ask-form .row .btn { flex: 1 }
+.btn.mic { display: inline-flex; align-items: center; justify-content: center; gap: 6px } .btn.mic svg { width: 20px; height: 20px }
+.btn.mic.on { background: var(--bad); color: #fff; border-color: var(--bad) }
 .chase-state { display: grid; gap: 2px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface) }
 .chase-state.on { border-color: var(--ok) } .chase-state span { color: var(--muted); font-size: 13px }
 .chase-words { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--surface); display: grid; gap: 6px }
@@ -562,6 +584,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     today: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="16" rx="2"/><path d="M3.5 9.5h17M8 3v3M16 3v3M8 14l2.5 2.5L16 12"/></svg>',
     board: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3.5" y="4" width="17" height="16" rx="2"/><circle cx="8" cy="9" r="1.3" fill="currentColor"/><circle cx="8" cy="15" r="1.3" fill="currentColor"/><path d="M11.5 9h5.5M11.5 15h5.5"/></svg>',
     messages: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 5.5h16v11H9l-5 4v-15z"/></svg>',
+    ask: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"/></svg>',
     more: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5.5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="18.5" cy="12" r="1.8"/></svg>',
     chev: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3l5 5-5 5"/></svg>',
     tick: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-7"/></svg>',
@@ -652,7 +675,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     if (h === "timeline") return { view: "timeline" };
     if (h === "subs") return { view: "subs" };
     if (h === "people") return { view: "people" };
-    return { view: ["today", "board", "messages", "more"].includes(h) ? h : "today" };
+    return { view: ["today", "ask", "board", "messages", "more"].includes(h) ? h : "today" };
   }
   function go(hash) { if (location.hash !== "#" + hash) location.hash = hash; else render(); }
   function openTask(id) {
@@ -784,8 +807,10 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
 
   function renderTabs(view) {
     const tabs = $("#tabs"); tabs.hidden = false; tabs.replaceChildren();
-    [["today", "Today", todayCount()], ["board", "Board", 0], ["messages", "Messages", pendingMessages().length], ["more", "More", disagreements().length]]
-      .forEach(([k, label, n]) => {
+    const list = [["today", "Today", todayCount()], ["board", "Board", 0], ["messages", "Messages", pendingMessages().length], ["more", "More", disagreements().length]];
+    if (can("assistant")) list.splice(1, 0, ["ask", "Ask", 0]);
+    tabs.style.setProperty("--ntabs", list.length);
+    list.forEach(([k, label, n]) => {
         const a = el("a"); a.href = "#" + k; a.append(svg(k), el("span", null, label));
         if (n) a.append(el("span", "badge", String(n)));
         if (view === k || (["task", "timeline", "budget", "lookahead", "log", "punch"].includes(view) && k === "board") || (["subs", "sub", "people"].includes(view) && k === "more")) a.setAttribute("aria-current", "page");
@@ -806,6 +831,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     if (r.view === "task") renderTaskPage(wrap, r.id);
     else if (r.view === "board") { const db_ = demoBar(curJob()); if (db_) wrap.append(db_); renderBoard(wrap); }
     else if (r.view === "messages") renderMessages(wrap);
+    else if (r.view === "ask") renderAsk(wrap);
     else if (r.view === "more") renderMore(wrap);
     else if (r.view === "subs") renderSubs(wrap);
     else if (r.view === "sub") renderSubPage(wrap, r.id);
@@ -2456,6 +2482,175 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     return sec;
   }
 
+  // ========================================================== the assistant
+  // Cole, Dec 22: say what needs scheduling and what's happened; it checks the
+  // live schedule, says what doesn't add up, proposes a fix, and does nothing
+  // until he approves. Talking works through the phone's own dictation, or the
+  // Talk button where the browser can listen.
+  const ASK = { thread: null, turns: [], timer: null, draft: "", recent: null };
+  try { ASK.thread = sessionStorage.getItem("sa-ask-thread"); } catch (e) {}
+  function setThread(id) { ASK.thread = id; ASK.turns = []; try { id ? sessionStorage.setItem("sa-ask-thread", id) : sessionStorage.removeItem("sa-ask-thread"); } catch (e) {} }
+  function renderAsk(wrap) {
+    setTop("Ask");
+    const sec = el("section", "sec ask");
+    const head = el("div", "ask-head");
+    head.append(el("p", "note", "Tell it what needs scheduling and what's happened, the way you'd tell a coordinator. It checks the live schedule, tells you what doesn't add up and proposes a fix. Nothing happens until you approve."));
+    if (ASK.thread) { const nb = el("button", "mini", "New conversation"); nb.type = "button"; nb.addEventListener("click", () => { setThread(null); render(); }); head.append(nb); }
+    const convo = el("div", "ask-convo");
+    sec.append(head, convo, askForm());
+    wrap.append(sec);
+    if (ASK.thread) { drawConvo(convo); loadThread(); } else drawRecent(convo);
+  }
+  function askForm() {
+    const f = el("form", "ask-form");
+    const ta = el("textarea"); ta.id = "ask-text"; ta.rows = 3; ta.value = ASK.draft;
+    ta.placeholder = ASK.thread ? "Answer it, or say what to do instead" : "Johnson: drywall's done Friday. Get the painter in after that, then trim.";
+    ta.setAttribute("aria-label", "What needs scheduling");
+    ta.addEventListener("input", () => { ASK.draft = ta.value; });
+    const row = el("div", "row");
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (SR) {
+      const mic = el("button", "btn mic"); mic.type = "button"; mic.append(svg("ask"), el("span", null, "Talk"));
+      let rec = null;
+      mic.addEventListener("click", () => {
+        if (rec) { rec.stop(); return; }
+        try { rec = new SR(); } catch (x) { toast("This browser can't listen. Use the microphone on your keyboard.", true); return; }
+        rec.lang = "en-US"; rec.continuous = true; rec.interimResults = true;
+        const base = ta.value.trim() ? ta.value.trim() + " " : "";
+        rec.onresult = (e) => { let said = ""; for (let i = 0; i < e.results.length; i++) said += e.results[i][0].transcript; ta.value = base + said; ASK.draft = ta.value; };
+        rec.onend = () => { rec = null; mic.classList.remove("on"); mic.lastChild.textContent = "Talk"; };
+        rec.onerror = (e) => toast(e.error === "not-allowed" ? "Allow the microphone for this site, or use the one on your keyboard." : e.error === "no-speech" ? "Didn't hear anything." : "Couldn't listen: " + e.error, true);
+        rec.start(); mic.classList.add("on"); mic.lastChild.textContent = "Stop";
+      });
+      row.append(mic);
+    }
+    const send = el("button", "btn primary", "Send"); send.type = "submit"; row.append(send);
+    f.append(ta, row);
+    if (!SR) f.append(el("p", "note", "To talk, tap the microphone on your keyboard."));
+    f.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const message = ta.value.trim(); if (message.length < 3) { ta.focus(); return; }
+      send.disabled = true;
+      try {
+        const out = await staffCall("coord-assist", "POST", "", { action: "ask", message, thread_id: ASK.thread || undefined });
+        if (out.thread_id !== ASK.thread) setThread(out.thread_id);
+        ASK.draft = ""; ASK.turns.push({ id: out.turn_id, by: (RES.me && RES.me.name) || "You", message, state: "working", progress: "Starting" });
+        render();
+      } catch (x) { toast(x.message, true); send.disabled = false; }
+    });
+    return f;
+  }
+  async function loadThread() {
+    clearTimeout(ASK.timer);
+    const id = ASK.thread;
+    try {
+      const d = await staffCall("coord-assist", "GET", "?thread=" + encodeURIComponent(id));
+      if (ASK.thread !== id) return;
+      const before = JSON.stringify(ASK.turns.map((t) => [t.id, t.state, t.progress]));
+      ASK.turns = d.thread;
+      const conv = document.querySelector(".ask-convo");
+      if (conv && JSON.stringify(ASK.turns.map((t) => [t.id, t.state, t.progress])) !== before) {
+        const wasWorking = before.includes('"working"'); drawConvo(conv);
+        const lastTurn = conv.lastElementChild;
+        if (wasWorking && lastTurn && !ASK.turns.some((t) => t.state === "working")) lastTurn.scrollIntoView({ block: "start", behavior: "smooth" });
+      }
+    } catch (x) {
+      if (/No such conversation/.test(x.message)) { setThread(null); if (route().view === "ask") render(); return; }
+    }
+    if (ASK.turns.some((t) => t.state === "working") && route().view === "ask") ASK.timer = setTimeout(loadThread, 2000);
+  }
+  function drawRecent(conv) {
+    conv.replaceChildren();
+    staffCall("coord-assist", "GET", "").then((d) => {
+      if (!d.configured) conv.append(el("p", "note bad", "The assistant needs ANTHROPIC_API_KEY in Netlify before it can answer."));
+      if (!d.recent.length) return;
+      const l = el("div", "list"); l.append(el("div", "conn-h", "Recent"));
+      d.recent.forEach((x) => {
+        const b = el("button", "item"); b.type = "button"; const m = el("div", "main");
+        m.append(el("div", "t", x.message.length > 90 ? x.message.slice(0, 88) + "…" : x.message),
+                 el("div", "m", fmt(String(x.at).slice(0, 10)) + " · " + (x.state === "applied" ? "approved" : x.state === "ready" ? "waiting on you" : x.state === "working" ? "thinking" : "didn't work")));
+        b.append(m, svg("chev", "chev")); b.addEventListener("click", () => { setThread(x.thread_id); render(); }); l.append(b);
+      });
+      conv.append(l);
+    }).catch((x) => conv.append(el("p", "note bad", x.message)));
+  }
+  function drawConvo(conv) {
+    conv.replaceChildren();
+    ASK.turns.forEach((t, i) => conv.append(turnView(t, i === ASK.turns.length - 1)));
+  }
+  function turnView(t, last) {
+    const box = el("div", "ask-turn");
+    const me = el("div", "ask-me"); me.append(el("small", null, t.by || "You"), el("div", null, t.message)); box.append(me);
+    if (t.state === "working") { const w = el("div", "ask-working"); w.append(el("span", "spin"), el("span", null, (t.progress || "Thinking") + "…")); box.append(w); return box; }
+    if (t.state === "failed") { box.append(el("p", "note bad", t.error || "That didn't work.")); return box; }
+    if (t.result) box.append(planCard(t, last));
+    return box;
+  }
+  function planCard(t, last) {
+    const r = t.result, c = el("div", "ask-plan" + (r.practice ? " test" : ""));
+    if (r.practice) c.append(el("span", "tag", "Practice job"));
+    c.append(el("p", "ask-reply", r.reply));
+    const wo = {}; ((r.impact && r.impact.work_orders) || []).forEach((w) => { wo[w.task] = w; });
+    const open = t.state === "ready";
+    const boxes = [];
+    const itemRow = (i) => {
+      const l = el("label", "ask-item"); const cb = el("input"); cb.type = "checkbox"; cb.value = i.key;
+      const w = i.op === "send" ? wo[i.task] : null;
+      cb.checked = !(w && !w.ready); cb.disabled = !open; boxes.push(cb);
+      const b = el("div"); b.append(el("div", "t", i.label));
+      if (i.why) b.append(el("div", "m", i.why));
+      if (w) {
+        if (w.price) b.append(el("div", "m", w.price + " · " + w.dates));
+        w.blocking.forEach((x) => b.append(el("div", "m bad", "Can't go yet: " + x)));
+        w.warnings.forEach((x) => b.append(el("div", "m warn", x)));
+      }
+      const res = t.applied && (t.applied.results || []).find((x) => x.key === i.key);
+      if (res) b.append(el("div", "m " + (res.ok ? "ok" : "bad"), (res.ok ? "Done: " : "Didn't go through: ") + (res.summary || res.error)));
+      l.append(cb, b); return l;
+    };
+    if (r.items.length) { c.append(el("h3", null, "What it will do")); r.items.forEach((i) => c.append(itemRow(i))); }
+    r.problems.forEach((p) => {
+      const pb = el("div", "ask-problem");
+      pb.append(el("div", "t", p.problem), el("div", "m", (p.items.length ? "Proposed fix: " : "What to do: ") + p.fix));
+      p.items.forEach((i) => pb.append(itemRow(i)));
+      c.append(pb);
+    });
+    if (r.questions.length) { const q = el("div", "ask-q"); q.append(el("h3", null, "It needs to know")); const ul = el("ul"); r.questions.forEach((x) => ul.append(el("li", null, x))); q.append(ul); c.append(q); }
+    const im = r.impact || { jobs: [], conflicts: [] };
+    im.jobs.forEach((j) => {
+      const d = el("details", "ask-impact");
+      const ch = j.finish_change_workdays;
+      d.append(el("summary", null, short(j.name) + ": finish " + (ch ? j.finish_before + " to " + j.finish_after + " (" + (ch > 0 ? "+" : "") + ch + " work days)" : "stays " + j.finish_after)
+        + (j.moved_count ? " · " + j.moved_count + " task" + (j.moved_count === 1 ? "" : "s") + " move" : "")));
+      j.moved.forEach((m) => d.append(el("div", "m", m.name + ": " + m.from + " → " + m.to)));
+      if (j.moved_count > j.moved.length) d.append(el("div", "m", "and " + (j.moved_count - j.moved.length) + " more"));
+      j.booked_before_ready.forEach((x) => d.append(el("div", "m bad", x.name + ": booked before what it waits on is done (ready " + x.waits_until + ")")));
+      if (ch > 0 || j.booked_before_ready.length) d.open = true;
+      c.append(d);
+    });
+    const noId = (x) => x.replace(/^J\d+-\d+ /, "");
+    im.conflicts.forEach((x) => c.append(el("div", "m bad", x.sub + " is in two places at once: " + noId(x.a) + ", and " + noId(x.b))));
+    if (open && boxes.length) {
+      const btn = el("button", "btn primary block"); btn.type = "button";
+      const count = () => { const n = boxes.filter((b) => b.checked).length; btn.textContent = n ? "Approve ticked (" + n + ")" : "Tick what to do"; btn.disabled = !n; };
+      boxes.forEach((b) => b.addEventListener("change", count)); count();
+      btn.addEventListener("click", async () => {
+        const picks = boxes.filter((b) => b.checked).map((b) => b.value);
+        const all = r.items.concat(...r.problems.map((p) => p.items));
+        const sends = all.filter((i) => i.op === "send" && picks.includes(i.key));
+        if (sends.length && !confirm((r.practice ? "Practice job: these come to you. " : "") + "This sends " + sends.length + " work order" + (sends.length > 1 ? "s" : "") + " now. Go ahead?")) return;
+        btn.disabled = true; btn.textContent = "Working…";
+        try { const out = await staffCall("coord-assist", "POST", "", { action: "apply", turn_id: t.id, picks }); toast(out.summary, out.results.some((x) => !x.ok)); repliesP = null; prepCache = {}; await load(); }
+        catch (x) { toast(x.message, true); count(); }
+      });
+      c.append(btn);
+      if (last) c.append(el("p", "note", "Want something different? Say so below."));
+    }
+    if (t.applied && t.applied.recalc) c.append(el("p", "note", t.applied.recalc));
+    if (t.cost != null) c.append(el("small", "ask-cost", "This answer cost about " + Math.max(1, Math.round(t.cost * 100)) + "¢"));
+    return c;
+  }
+
   // ========================================================== chasing subs
   // Cole, Dec 22: a nudge every work day until a sub answers. Real subs are
   // nudged only once Cole approves this exact wording here.
@@ -2709,6 +2904,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
       if (grid.childNodes.length) wrap.append(grid);
     }
     else if (view === "more") { wrap.classList.add("d-narrow"); renderMore(wrap); deskTop(view); }
+    else if (view === "ask") { wrap.classList.add("d-narrow"); renderAsk(wrap); deskTop(view); }
     else if (view === "subs") { renderSubs(wrap); deskTop(view); }
     else if (view === "people") { wrap.classList.add("d-narrow"); renderPeople(wrap); deskTop(view); }
     else deskToday(wrap);
@@ -2721,6 +2917,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
     const nav = el("nav", "nav"); nav.setAttribute("aria-label", "Sections");
     const link = (hash, label, n, on) => { const a = el("a", null, label); a.href = "#" + hash; if (n) a.append(el("span", "n", String(n))); if (on) a.setAttribute("aria-current", "page"); nav.append(a); };
     link("today", "Today", todayCount(), view === "today");
+    if (can("assistant")) link("ask", "Ask", 0, view === "ask");
     jobs().forEach((j) => link("job-" + slug(j.job), short(j.job), 0, ["job", "timeline", "budget", "lookahead", "log", "punch"].includes(view) && slug(j.job) === jobKey));
     link("messages", "Messages", pendingMessages().length, view === "messages");
     link("subs", "Subs", 0, view === "subs");

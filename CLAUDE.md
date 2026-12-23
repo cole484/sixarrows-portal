@@ -393,6 +393,31 @@ thinking about it or never got it.
   including whether the number is in the Messaging Service sender pool: an
   empty pool fails exactly like a campaign still in review.
 
+## Scheduling assistant (coordinator)
+
+The **Ask** tab of `portal/coordinator.html`. Cole says what needs scheduling
+and what has happened, typed or dictated; Claude reads the live schedule,
+proposes board edits and work orders, says what doesn't add up and proposes a
+fix. Nothing happens until he ticks and approves. Cole's decisions, Dec 22.
+
+- **`coord-assist.js`** starts a turn and answers the page's polling;
+  **`coord-assist-background.js`** runs Claude (a request takes about a minute,
+  longer than a normal function may answer in). Turns live in
+  `coord.assistant_turns` (coordinator migration 023).
+- **Claude never works out a date itself.** Its `preview_changes` tool runs
+  `portal/coordinator-timeline.js`, the same forward pass the timeline drag
+  preview uses, loaded with `vm`, plus `prepare()` from `coord-wo.js` for
+  whether each work order could go. `submit_plan` is refused unless exactly
+  those items were previewed, and any task, sub or job id not in the schedule
+  it was shown is refused before Cole sees it.
+- **Approving runs the existing paths** (`coord-edit` actions and the work
+  order send) under the approver's own permissions, in a fixed order: assign,
+  done, started, duration, booked, move, send. A failed step skips the later
+  steps for the same task.
+- `ANTHROPIC_API_KEY` is required; `COORD_ASSIST_MODEL` overrides the model
+  (default `claude-opus-5-6`, which needs the account's 30-day data retention;
+  `claude-opus-5-5` where that is off). Each plan shows what it cost.
+
 ## Quotes we already hold
 
 The work order is the primary scheduling document, not the quote request. A
