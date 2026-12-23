@@ -132,3 +132,12 @@ export async function who(event) {
   }
   return masterPasscode(got) ? { id: null, name: 'Cole', role: 'owner', master: true } : null;
 }
+
+// Cole, Dec 23: texting real subs stays off until he turns it on (coord.settings
+// 'texting_subs'). Off means work orders, nudges and "you're booked" go to real
+// subs by email only. Tests and the practice job, which come to staff, are not
+// affected.
+export async function textingSubsOn(c) {
+  const r = (await c.query(`select value from coord.settings where key = 'texting_subs'`)).rows[0];
+  return !!r && r.value === true;
+}

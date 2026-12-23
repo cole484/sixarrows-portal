@@ -23,7 +23,7 @@
 // names the wording version, so changing the words needs a new approval.
 // The kill switch (coord.settings) stops every nudge to a real sub.
 import { timingSafeEqual } from 'node:crypto';
-import { db, json, who, may } from './lib/coord-db.js';
+import { db, json, who, may, textingSubsOn } from './lib/coord-db.js';
 import { sendGmail, senderAddress, googleAccessToken, tokenScopes, gmailConfigured } from './lib/gmail.js';
 import { sendSms, quietHoursHold } from './lib/sms.js';
 import { nudgeMessages, callNote, due, nextNudgeDay, WORDING_VERSION, RULES } from './lib/coord-chase.js';
@@ -130,7 +130,7 @@ export async function gotReply(c, w, channel, body, site) {
 async function run(c, site, { dry }) {
   // COORD_FAKE_NOW: tests only, to run the ladder on a chosen day
   const now = process.env.COORD_FAKE_NOW ? new Date(process.env.COORD_FAKE_NOW) : new Date();
-  const { approved } = await wordingApproved(c), kill = await killSwitch(c);
+  const { approved } = await wordingApproved(c), kill = await killSwitch(c), texting = await textingSubsOn(c);
   const email = dry ? { skipped: 'preview' } : await readEmailReplies(c, site);
   const rows = await outstanding(c, `and w.state in ('open', 'opened') and w.answered_at is null`);
   const report = [];
@@ -163,7 +163,8 @@ async function run(c, site, { dry }) {
     }
     if ((w.sent_via || []).includes('text') && w.text_to) {
       const q = quietHoursHold();
-      if (q) errors.push('Text held: ' + q);
+      if (!toSelf && !texting) errors.push('Text not sent: texting subs is off');
+      else if (q) errors.push('Text held: ' + q);
       else try { await sendSms({ to: w.text_to, body: m.text }); via.push('text'); } catch (x) { errors.push('Text: ' + x.message); }
     }
     // stamped either way, so a failure is not retried every half hour all day
@@ -196,6 +197,16 @@ export const handler = async (event) => {
                         summary: on ? 'Approved automatic nudges to subs' : 'Stopped automatic nudges to subs' })]);
         return json(200, { ok: true, summary: on ? 'Approved. Subs who haven\'t answered get a nudge every work day from now on.' : 'Stopped. No nudges go to subs; tests still do.' });
       }
+      if (b.action === 'texting_on' || b.action === 'texting_off') {
+        need(me.role === 'owner', 'Only Cole turns texting subs on or off', 403);
+        const on = b.action === 'texting_on';
+        await c.query(`insert into coord.settings (key, value, updated_by) values ('texting_subs', $1::jsonb, $2)
+                       on conflict (key) do update set value = excluded.value, updated_by = excluded.updated_by, updated_at = now()`, [JSON.stringify(on), me.name]);
+        await c.query(`insert into coord.action_log (actor, action, person_id, payload) values ('cole', $1, $2, $3)`,
+                      [on ? 'texting_subs_on' : 'texting_subs_off', me.id, JSON.stringify({ by: me.name,
+                        summary: on ? 'Turned on texting subs' : 'Turned off texting subs: email only' })]);
+        return json(200, { ok: true, texting: on, summary: on ? 'Texting is on. Work orders and nudges can go by text as well as email, never before 8am or after 6pm.' : 'Texting is off. Subs get email only.' });
+      }
       if (b.action === 'pause' || b.action === 'resume') {
         need(may(me, 'scope_sent'), `Your role (${me.role}) can't change chasing`, 403);
         need(/^[0-9a-f-]{36}$/i.test(b.id || ''), 'Which work order?');
@@ -217,7 +228,7 @@ export const handler = async (event) => {
                                                   subject: 'Work order: Hang drywall, Johnson job, Mon, Jan 11 to Fri, Jan 15' });
     const call = callNote({ sub: 'Fields Drywall', task: 'Hang drywall', job: 'Johnson', start: '2027-01-11', end: '2027-01-15', sentAt: '2026-12-22',
                             nudges: 3, opened: true, why: '3 work days without an answer.', phone: '+12705551234', link: origin(event) + '/coordinator.html#task-…' });
-    return json(200, { ...w, version: WORDING_VERSION, rules: RULES, kill_switch: await killSwitch(c), may_approve: me.role === 'owner',
+    return json(200, { ...w, version: WORDING_VERSION, rules: RULES, kill_switch: await killSwitch(c), texting: await textingSubsOn(c), may_approve: me.role === 'owner',
                        wording: [sample(1, false), sample(2, true), sample(3, false)], call,
                        now: await run(c, origin(event), { dry: true }) });
   } catch (e) {

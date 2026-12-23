@@ -2683,6 +2683,16 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
           try { toast((await staffCall("coord-chase", "POST", "", { action: d.approved ? "stop_wording" : "approve_wording" })).summary); render(); } catch (x) { toast(x.message, true); }
         });
         body.append(b);
+        // Cole, Dec 23: texting real subs stays off until he turns it on
+        const tx = el("div", "chase-state " + (d.texting ? "on" : "off"));
+        tx.append(el("b", null, d.texting ? "Texting subs: on" : "Texting subs: off"),
+                  el("span", null, d.texting ? "Work orders, nudges and booking confirmations can go by text as well as email, 8am to 6pm." : "Subs get email only. Tests and the practice job still text you."));
+        const tb = el("button", "btn block", d.texting ? "Turn texting off" : "Turn texting on"); tb.type = "button";
+        tb.addEventListener("click", async () => {
+          if (!d.texting && !confirm("Subs will get work orders and nudges by text as well as email, from (270) 770-4730. Turn texting on?")) return;
+          try { toast((await staffCall("coord-chase", "POST", "", { action: d.texting ? "texting_off" : "texting_on" })).summary); render(); } catch (x) { toast(x.message, true); }
+        });
+        body.append(tx, tb);
       }
       const list = (d.now && d.now.work_orders) || [];
       if (list.length) {

@@ -29,7 +29,7 @@
 // the price wait for the approval. The price is filed as PROPOSED on the task's
 // budget line until then. A test work order records the answer and nothing else.
 import { randomBytes } from 'node:crypto';
-import { db, tx, json, who, may } from './lib/coord-db.js';
+import { db, tx, json, who, may, textingSubsOn } from './lib/coord-db.js';
 import { buildMessages, paperworkAsks, jobLabel, markTest, buildBooked, buildReplyNote } from './lib/coord-wo-send.js';
 import { dispatchRecalc } from './lib/coord-dispatch.js';
 import { sendGmail, gmailConfigured, senderAddress } from './lib/gmail.js';
@@ -74,8 +74,10 @@ export async function prepare(c, taskId) {
   const phone = toE164(contact.phone_e164);
   const pref = t.contact_pref || 'both';
   // a practice job never sends, so its practice subs need no real contact
+  const textingOn = t.is_demo || await textingSubsOn(c);
   const can = t.is_demo && t.sub_id ? { email: true, text: true }
-    : { email: !!contact.email && pref !== 'text', text: !!phone && pref !== 'email' };
+    : { email: !!contact.email && pref !== 'text', text: textingOn && !!phone && pref !== 'email' };
+  const textOnly = !can.email && !!phone && pref !== 'email' && !textingOn;
   if (t.is_demo && t.sub_id) { contact.email = contact.email || 'practice (nothing is sent)'; }
   const start = t.cs || t.fs, end = t.ce || t.fe || start;
   const price = onFile ? { amount: onFile.amount, terms: onFile.payment_terms, source: onFile.status === 'accepted' ? 'agreed' : 'quoted', vendor: onFile.vendor }
@@ -86,6 +88,7 @@ export async function prepare(c, taskId) {
     { key: 'sub', ok: !!t.sub_id, block: true, text: t.sub_id ? t.sub : 'Assign a sub' },
     { key: 'contact', ok: can.email || can.text, block: true,
       text: can.email || can.text ? [can.email && contact.email, can.text && phone].filter(Boolean).join(' · ')
+        : textOnly ? 'Only a phone on file for ' + t.sub + ', and texting subs is off: add an email in Notion, or turn texting on (More, Chasing subs)'
         : t.sub_id ? 'No email or textable phone for ' + t.sub + ' (add one in Notion)' : 'No one to send it to yet' },
     { key: 'scope', ok: scopeOk, block: true,
       text: !scope.length ? 'No checklist for this visit: add one in Scope'
@@ -101,7 +104,7 @@ export async function prepare(c, taskId) {
   return { t, contact, phone, can, pref, scope, start, end, paperwork, checks, ready: checks.every((x) => x.ok || !x.block),
            price: price ? price.amount : null, terms: price ? price.terms : null, price_source: price ? price.source : null, covers,
            items, pkg, scopeOk, line: line ? line.description : null,
-           quiet: quietHoursHold(), demo: !!t.is_demo,
+           quiet: quietHoursHold(), demo: !!t.is_demo, texting_off: !textingOn,
            configured: { email: gmailConfigured(), text: smsConfigured() } };
 }
 
@@ -438,7 +441,8 @@ async function review(event, me, b) {
     }
     if ((w.sent_via || []).includes('text') && w.text_to) {
       const q = quietHoursHold();
-      if (q) errors.push('Text held: ' + q);
+      if (!(w.is_test || w.is_demo) && !(await textingSubsOn(db()))) errors.push('Text not sent: texting subs is off');
+      else if (q) errors.push('Text held: ' + q);
       else try { await sendSms({ to: w.text_to, body: out.text }); via.push('text'); } catch (e) { errors.push('Text: ' + e.message); }
     }
     await db().query('update coord.work_orders set confirm_via = $2 where id = $1', [w.id, via]);
