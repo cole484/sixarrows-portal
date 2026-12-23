@@ -36,7 +36,9 @@ export const OPS = ['done', 'started', 'move', 'duration', 'assign', 'booked', '
 let ENGINE = null;
 export function engine() {
   if (ENGINE) return ENGINE;
-  const here = path.dirname(fileURLToPath(import.meta.url));
+  // bundled for Netlify this is CommonJS: import.meta.url is gone and __dirname is the function's folder
+  let here = process.cwd();
+  try { here = typeof __dirname === 'string' ? __dirname : path.dirname(fileURLToPath(import.meta.url)); } catch { /* keep cwd */ }
   const tries = [path.resolve('portal/coordinator-timeline.js'), path.resolve(here, '../../../portal/coordinator-timeline.js'),
                  path.resolve(here, 'portal/coordinator-timeline.js'), '/var/task/portal/coordinator-timeline.js'];
   const file = tries.find((f) => existsSync(f));
@@ -76,12 +78,15 @@ export async function loadWorld(c) {
       group by s.id order by s.legal_name`)).rows;
   const subs = {}, subAlias = {};
   subsQ.forEach((s, i) => { const a = 'S' + String(i + 1).padStart(2, '0'); subs[a] = s; subAlias[s.id] = a; });
+  // today is the real date in Central time, not the day the board was last
+  // calculated: "yesterday" and "Friday" have to mean what Cole means
+  const todayCT = new Date(Date.now() - 6 * 3600000).toISOString().slice(0, 10);
   const jobs = [];
   let ji = 0;
   for (const J of snap.data.jobs || []) {
     if (!J.timeline || !J.job_id) continue;
     ji++;
-    const T = J.timeline;
+    const T = Object.assign({}, J.timeline, { today: todayCT > J.timeline.today ? todayCT : J.timeline.today });
     const live = (await c.query(
       `select id, sub_id, confirmed_start::text cs, confirmed_end::text ce, actual_start::text ast, actual_end::text aen, progress_state,
               pinned_start::text pin, duration_days::float dur, handoff_on::text ho
@@ -107,7 +112,7 @@ export async function loadWorld(c) {
     jobs.push({ alias: 'J' + ji, id: J.job_id, name: J.job, demo: !!J.is_demo, T, ov, live: L, tasks, taskAlias: alias, byAlias, board,
                 wo: Object.fromEntries(wos.map((w) => [w.task_id, w])), base: E.plan(T, ov) });
   }
-  return { snapAt: snap.created_at, today: (jobs[0] && jobs[0].T.today) || new Date().toISOString().slice(0, 10), jobs, subs, subAlias };
+  return { snapAt: snap.created_at, today: (jobs[0] && jobs[0].T.today) || todayCT, jobs, subs, subAlias };
 }
 
 const subName = (W, id) => { const a = W.subAlias[id]; return a ? W.subs[a].name : null; };
