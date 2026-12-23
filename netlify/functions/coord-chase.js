@@ -38,10 +38,18 @@ const origin = (event) => {
   need(host, 'Cannot tell which site this is');
   return 'https://' + host;
 };
-const tokenOk = (event) => {
-  const want = process.env.CHASE_TOKEN, got = (event.headers || {})['x-chase-token'] || '';
-  return !!want && want.length === got.length && timingSafeEqual(Buffer.from(want), Buffer.from(got));
-};
+const same = (want, got) => !!want && want.length === got.length && timingSafeEqual(Buffer.from(want), Buffer.from(got));
+// two callers: the GitHub workflow (CHASE_TOKEN, a Netlify variable) and
+// Supabase's own clock (pg_cron, migration 024), whose password lives only in
+// coord.cron_auth and is never shown to anyone
+async function tokenOk(c, event) {
+  const h = event.headers || {};
+  if (same(process.env.CHASE_TOKEN, h['x-chase-token'] || '')) return true;
+  const got = h['x-cron-token'] || '';
+  if (!got) return false;
+  const r = (await c.query(`select token from coord.cron_auth where id = 1`).catch(() => ({ rows: [] }))).rows[0];
+  return same(r && r.token, got);
+}
 
 async function wordingApproved(c) {
   const g = (await c.query(`select level, notes, granted_by, granted_at from coord.autonomy_grants
@@ -174,7 +182,7 @@ export const handler = async (event) => {
     const c = db();
     if (event.httpMethod === 'POST') {
       const b = JSON.parse(event.body || '{}');
-      if (b.action === 'run' && tokenOk(event)) return json(200, await run(c, origin(event), { dry: false }));
+      if (b.action === 'run' && await tokenOk(c, event)) return json(200, await run(c, origin(event), { dry: false }));
       const me = await who(event);
       if (!me) return json(401, { error: 'Sign in again' });
       if (b.action === 'run') { need(me.role === 'owner', 'Only the owner runs the chaser by hand', 403); return json(200, await run(c, origin(event), { dry: false })); }
