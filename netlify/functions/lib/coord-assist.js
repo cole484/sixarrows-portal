@@ -394,7 +394,7 @@ const label = (i, W) => {
     case 'started': return `${i.name}: started ${day(i.date)}`;
     case 'move': return `Move ${i.name} to ${i.end ? span(i.start, i.end) : day(i.start)}`;
     case 'duration': return `${i.name}: ${i.days} working day${i.days === 1 ? '' : 's'}`;
-    case 'assign': return `Give ${i.name} to ${who}`;
+    case 'assign': return `Assign ${who} to ${i.name}`;
     case 'booked': return `${i.name}: booked ${span(i.start, i.end)}`;
     case 'send': return `Send the work order for ${i.name}${i.start ? ', asking for ' + span(i.start, i.end || i.start) : ''}`;
   }
