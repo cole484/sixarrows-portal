@@ -2667,6 +2667,7 @@ body:not(.desk) .tl-scroll { height: calc(100vh - var(--tabh) - var(--safe-b) - 
       if (d.kill_switch) body.append(el("p", "note bad", "The kill switch is on: nothing goes to any sub."));
       body.append(el("p", "note", "Weekdays except holidays, 9am to 5pm Central, by the same text and email the work order went by. It stops the moment they answer on the link or reply to a text or email. After "
         + d.rules.callAfterWorkDays + " work days of silence you're told they need a call, and the nudges keep going. When the dates arrive with no answer, it stops."));
+      body.append(el("p", "note", "Practice job: it runs fast so you can test it. Half an hour stands in for a work day: the first nudge comes about half an hour after you send, then one each half hour, and the third arrives with \"needs a call\". Then it stops. 7am to 9pm Central, any day."));
       if (d.now && d.now.email_replies && d.now.email_replies.skipped && d.now.email_replies.skipped !== "preview") body.append(el("p", "note bad", d.now.email_replies.skipped));
       const words = el("details", "chase-words"); words.open = !d.approved;
       words.append(el("summary", null, "The wording (Joe at Fields Drywall, as an example)"));

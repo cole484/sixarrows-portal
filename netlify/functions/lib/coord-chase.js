@@ -78,6 +78,23 @@ export function callNote({ sub, task, job, start, end, sentAt, nudges, opened, w
 
 // What is due for one work order right now. Pure: the caller supplies the row
 // and the clock. Returns { nudge, call, why } where nudge/call are booleans.
+// The practice job runs fast (Cole, Dec 24, to test a sub who never answers):
+// half an hour stands in for a work day, so the first nudge goes about half an
+// hour after sending, one per half hour after that, and "needs a call" comes
+// after three. It stops nudging once it has told him to call, and only runs
+// 7am to 9pm Central, so a forgotten practice work order doesn't email him all
+// night. Real jobs, and tests on real jobs, keep the work-day rules.
+export const PRACTICE = { stepMinutes: 30, startHourCT: 7, endHourCT: 21 };
+function practiceDue(w, now, out, hour) {
+  const step = PRACTICE.stepMinutes * 60000;
+  const silent = Math.floor((now - new Date(w.sent_at)) / step);
+  if (w.escalated_at) return { ...out, why: 'practice job: told you to call, no more nudges' };
+  if (hour < PRACTICE.startHourCT || hour >= PRACTICE.endHourCT) return { ...out, why: 'practice job: outside 7am to 9pm Central' };
+  if (silent >= RULES.callAfterWorkDays) { out.call = true; out.why = `Practice job: ${silent} half-hours (standing in for work days) without an answer.`; }
+  if (silent < 1) return { ...out, why: 'practice job: first nudge half an hour after sending' };
+  if (w.last_nudge_at && now - new Date(w.last_nudge_at) < step - 5 * 60000) return { ...out, why: out.why || 'practice job: nudged in the last half hour' };
+  return { ...out, nudge: true, why: out.why || 'due (practice job, fast)' };
+}
 export function due(w, now = new Date()) {
   const ct = centralNow(now), today = ct.toISOString().slice(0, 10), hour = ct.getUTCHours();
   const out = { nudge: false, call: false, why: null };
@@ -85,6 +102,7 @@ export function due(w, now = new Date()) {
   if (!['open', 'opened'].includes(w.state) || w.answered_at) return { ...out, why: 'answered' };
   if (w.replied_at) return { ...out, why: 'they replied: waiting for you' };
   if (w.chase_paused) return { ...out, why: 'paused' };
+  if (w.is_demo) return practiceDue(w, now, out, hour);
   const sentDay = centralDay(w.sent_at);
   const silent = workDaysBetween(sentDay, today);
   const startPassed = w.start_on && String(w.start_on).slice(0, 10) <= today;
@@ -102,6 +120,7 @@ export function due(w, now = new Date()) {
 export function nextNudgeDay(w, now = new Date()) {
   if (!w.sent_at || !['open', 'opened'].includes(w.state) || w.answered_at || w.replied_at || w.chase_paused) return null;
   const ct = centralNow(now); let d = ct.toISOString().slice(0, 10);
+  if (w.is_demo) return w.escalated_at ? null : d;   // practice: within the half hour
   const doneToday = (w.last_nudge_at && centralDay(w.last_nudge_at) >= d) || centralDay(w.sent_at) >= d || ct.getUTCHours() >= RULES.endHourCT;
   const step = (x) => { const t = new Date(x + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() + 1); return t.toISOString().slice(0, 10); };
   if (doneToday || !isWorkDay(d)) { d = step(d); while (!isWorkDay(d)) d = step(d); }
