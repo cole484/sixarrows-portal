@@ -1,0 +1,592 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#2e2e2e">
+<title>Coordinator: conversation mockup</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* A clickable mockup of the coordinator as a conversation (Cole, Dec 24).
+   Practice data only, nothing is saved or sent. Same look as coordinator.html. */
+:root {
+  --bg: #f1f0ea; --surface: #ffffff; --sunk: #e8e7df; --ink: #2e2e2e; --muted: #676b61; --line: #d9d8ce;
+  --sage: #757f69; --sage-ink: #4f5844; --sage-wash: #e6e9e0;
+  --ok: #2e7a4c; --ok-wash: #e1efe6; --warn: #a76b12; --warn-wash: #f6ebd6; --bad: #b0412b; --bad-wash: #f6e2dc;
+  --soft: #3d6b74; --soft-wash: #dceaec; --bar: #2e2e2e; --bar-ink: #f1f0ea;
+  --f-head: "Barlow Condensed", "Arial Narrow", Arial, sans-serif;
+  --f-body: "Inter", -apple-system, system-ui, "Segoe UI", sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  --safe-b: env(safe-area-inset-bottom, 0px);
+}
+@media (prefers-color-scheme: dark) { :root {
+  --bg: #161715; --surface: #21231f; --sunk: #2a2c27; --ink: #ecebe4; --muted: #a2a59a; --line: #363833;
+  --sage: #9ba78b; --sage-ink: #c3cdb4; --sage-wash: #2c3228;
+  --ok: #6cc28f; --ok-wash: #1d3125; --warn: #e2a64a; --warn-wash: #382e1b; --bad: #ec8a74; --bad-wash: #3b2520;
+  --soft: #8cc6d0; --soft-wash: #1e3135; --bar: #0f100e; --bar-ink: #ecebe4; color-scheme: dark } }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent }
+[hidden] { display: none !important }
+html, body { margin: 0; height: 100% }
+body { background: var(--bg); color: var(--ink); font: 15px/1.45 var(--f-body); -webkit-text-size-adjust: 100%; display: flex; flex-direction: column }
+button, input, textarea { font: inherit; color: inherit }
+textarea, input { font-size: 16px }
+h1, h2, h3 { font-family: var(--f-head); font-weight: 600; margin: 0 }
+a { color: inherit }
+
+/* mockup controls */
+.demo { background: var(--soft-wash); color: var(--soft); font-size: 13px; padding: 6px 12px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; border-bottom: 1px solid var(--line) }
+.demo b { font-weight: 600 } .demo .sp { flex: 1 }
+.demo button { background: transparent; border: 1px solid currentColor; border-radius: 999px; padding: 2px 10px; cursor: pointer; font-size: 12px; color: inherit }
+.demo button[aria-pressed="true"] { background: var(--soft); color: var(--surface); border-color: var(--soft) }
+
+/* the app frame */
+.app { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) }
+.top { grid-column: 1 / -1; background: var(--bar); color: var(--bar-ink); display: flex; align-items: center; gap: 18px; padding: 10px 16px; min-height: 52px }
+.brand { font: 700 19px/1 var(--f-head); letter-spacing: .04em; text-transform: uppercase; white-space: nowrap }
+.brand small { font-size: 12px; opacity: .7; margin-left: 6px; letter-spacing: .08em }
+.nav { display: none; gap: 4px; overflow-x: auto }
+.nav button { background: none; border: 0; color: var(--bar-ink); opacity: .75; padding: 6px 10px; border-radius: 8px; cursor: pointer; white-space: nowrap }
+.nav button[aria-current="true"] { background: var(--sage); opacity: 1; color: #fff }
+.nav .n { background: var(--bad); color: #fff; border-radius: 999px; font-size: 11px; padding: 0 6px; margin-left: 5px }
+.top .who { margin-left: auto; font-size: 13px; opacity: .7 }
+
+.screens { display: none; margin-left: auto; background: transparent; color: var(--bar-ink); border: 1px solid color-mix(in srgb, var(--bar-ink) 40%, transparent); border-radius: 999px; padding: 4px 12px; font-size: 13px; cursor: pointer }
+@media (max-width: 899px) { .screens { display: block } .top .who { display: none } .demo .txt { display: none } }
+body.phone .screens { display: block }
+/* conversation */
+.chat { display: flex; flex-direction: column; min-height: 0; background: var(--bg) }
+.feed { flex: 1; overflow-y: auto; padding: 14px 14px 8px; display: flex; flex-direction: column; gap: 14px; scroll-behavior: smooth }
+.stamp { align-self: center; font-size: 12px; color: var(--muted); padding: 2px 10px; border-radius: 999px; background: var(--sunk) }
+.me { align-self: flex-end; max-width: 85%; background: var(--sage-wash); border-radius: 16px 16px 4px 16px; padding: 9px 12px; white-space: pre-wrap }
+.me .ph { display: block; width: 220px; max-width: 100%; border-radius: 10px; margin-bottom: 6px; overflow: hidden }
+.co { align-self: stretch; display: grid; gap: 8px; max-width: 640px }
+.co .who { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px }
+.co .who .dot { width: 18px; height: 18px; border-radius: 50%; background: var(--sage); color: #fff; font: 700 11px/18px var(--f-head); text-align: center }
+.co p { margin: 0; line-height: 1.5 }
+.ref { color: var(--sage-ink); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--sage) 50%, transparent); text-underline-offset: 2px; cursor: pointer; background: none; border: 0; padding: 0; font: inherit }
+.ref:hover { text-decoration-color: currentColor }
+
+/* work happening, collapsed like tool calls */
+.work { font-size: 13px; color: var(--muted); border-left: 2px solid var(--line); padding: 2px 0 2px 10px }
+.work summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 6px }
+.work summary::-webkit-details-marker { display: none }
+.work summary::before { content: "▸"; font-size: 10px; transition: transform .15s }
+.work[open] summary::before { transform: rotate(90deg) }
+.work ol { margin: 6px 0 2px; padding-left: 0; list-style: none; display: grid; gap: 3px }
+.work li { display: flex; gap: 7px; align-items: baseline }
+.work li .ck { color: var(--ok); width: 12px; flex: none } .work li .ref { color: inherit }
+.working { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted) }
+.spin { width: 13px; height: 13px; border: 2px solid var(--line); border-top-color: var(--sage); border-radius: 50%; animation: spin .8s linear infinite; flex: none }
+@keyframes spin { to { transform: rotate(360deg) } }
+
+/* the brief */
+.brief { display: grid; gap: 8px }
+.need { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; display: grid; gap: 6px }
+.need .h { display: flex; gap: 8px; align-items: baseline } .need .h b { font-weight: 600 }
+.need .tag { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; padding: 1px 7px; border-radius: 999px; flex: none }
+.tag.call { background: var(--bad-wash); color: var(--bad) } .tag.ok { background: var(--ok-wash); color: var(--ok) } .tag.wait { background: var(--warn-wash); color: var(--warn) }
+.need .m { font-size: 13px; color: var(--muted) }
+.row { display: flex; gap: 8px; flex-wrap: wrap }
+.btn { border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 7px 14px; cursor: pointer; min-height: 38px; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px }
+.btn.primary { background: var(--sage); border-color: var(--sage); color: #fff; font-weight: 600 }
+.btn.quiet { border-color: transparent; background: transparent; color: var(--muted) }
+.btn:disabled { opacity: .5; cursor: default }
+
+/* decision card: where it stops and asks */
+.decide { background: var(--surface); border: 1px solid var(--sage); border-radius: 14px; overflow: hidden }
+.decide .hd { background: var(--sage-wash); padding: 8px 12px; font-size: 13px; color: var(--sage-ink); font-weight: 600; display: flex; gap: 8px; align-items: center }
+.decide .bd { padding: 6px 12px 10px; display: grid }
+.decide label { display: grid; grid-template-columns: 22px 1fr; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); align-items: start; cursor: pointer }
+.decide label:last-of-type { border-bottom: 0 }
+.decide input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--sage) }
+.decide .t { font-weight: 500 } .decide .m { font-size: 13px; color: var(--muted) }
+.decide .issue { background: var(--warn-wash); border-radius: 10px; padding: 8px 10px; margin: 6px 0; font-size: 14px }
+.decide .issue b { display: block; color: var(--warn); font-weight: 600 }
+.decide .ft { display: flex; gap: 8px; padding: 0 12px 12px; flex-wrap: wrap }
+.decide .ft .btn.primary { flex: 1 }
+.decide.done { border-color: var(--line) } .decide.done .hd { background: var(--sunk); color: var(--muted) }
+.result { font-size: 14px; display: grid; gap: 4px; background: var(--ok-wash); border-radius: 12px; padding: 10px 12px }
+.result .l { display: flex; gap: 7px } .result .l .ck { color: var(--ok) }
+
+/* composer */
+.compose { border-top: 1px solid var(--line); background: var(--surface); padding: 8px 10px calc(8px + var(--safe-b)); display: grid; gap: 6px }
+.chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px }
+.chip { flex: none; border: 1px solid var(--line); background: var(--bg); border-radius: 999px; padding: 5px 11px; font-size: 13px; cursor: pointer; white-space: nowrap }
+.bar { display: flex; gap: 6px; align-items: flex-end }
+.bar textarea { flex: 1; resize: none; min-height: 42px; max-height: 140px; border: 1px solid var(--line); border-radius: 21px; background: var(--bg); padding: 10px 14px; line-height: 1.35 }
+.ib { width: 42px; height: 42px; border-radius: 50%; border: 1px solid var(--line); background: var(--bg); display: grid; place-items: center; cursor: pointer; flex: none }
+.ib svg { width: 21px; height: 21px }
+.ib.send { background: var(--sage); border-color: var(--sage); color: #fff }
+.ib.rec { background: var(--bad); border-color: var(--bad); color: #fff; animation: pulse 1.2s ease-in-out infinite }
+@keyframes pulse { 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--bad) 25%, transparent) } }
+.attach { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted) }
+.attach .thumb { width: 54px; height: 40px; border-radius: 6px; overflow: hidden; flex: none }
+
+/* the software, beside the conversation (computer) or in a sheet (phone) */
+.side { display: none; background: var(--surface); border-left: 1px solid var(--line); min-height: 0; overflow-y: auto }
+.sheet-back { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 30 }
+.sheet { position: fixed; left: 0; right: 0; bottom: 0; top: 12%; background: var(--surface); border-radius: 16px 16px 0 0; z-index: 31; overflow-y: auto; box-shadow: 0 -10px 30px rgba(0,0,0,.2); animation: up .2s ease-out }
+@keyframes up { from { transform: translateY(40px); opacity: .6 } }
+.sheet .grab { width: 40px; height: 5px; border-radius: 3px; background: var(--line); margin: 8px auto 0 }
+.scr { padding: 16px 18px 28px; display: grid; gap: 14px }
+.scr .hd { display: flex; justify-content: space-between; align-items: baseline; gap: 10px }
+.scr h2 { font-size: 24px } .scr .sub { color: var(--muted); font-size: 13px }
+.scr .x { border: 0; background: var(--sunk); border-radius: 999px; padding: 4px 10px; cursor: pointer; font-size: 13px }
+.kv { display: grid; grid-template-columns: 110px 1fr; gap: 6px 12px; font-size: 14px } .kv dt { color: var(--muted) } .kv dd { margin: 0 }
+.gates { display: flex; gap: 6px; flex-wrap: wrap } .gate { font-size: 12px; padding: 3px 9px; border-radius: 999px; background: var(--ok-wash); color: var(--ok) } .gate.no { background: var(--warn-wash); color: var(--warn) }
+.hist { display: grid; gap: 8px; font-size: 14px } .hist div { display: grid; grid-template-columns: 74px 1fr; gap: 10px } .hist small { color: var(--muted) }
+.via { font-size: 11px; padding: 0 6px; border-radius: 999px; background: var(--sunk); color: var(--muted); margin-left: 4px }
+.photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px }
+.photos figure { margin: 0; font-size: 12px; color: var(--muted) } .photos .ph { border-radius: 8px; overflow: hidden; margin-bottom: 4px }
+.list { display: grid; border: 1px solid var(--line); border-radius: 12px; overflow: hidden }
+.list button { text-align: left; background: var(--surface); border: 0; border-bottom: 1px solid var(--line); padding: 10px 12px; cursor: pointer; display: grid; gap: 2px }
+.list button:last-child { border-bottom: 0 } .list .m { font-size: 13px; color: var(--muted) }
+.sec-h { font: 600 12px/1 var(--f-body); text-transform: uppercase; letter-spacing: .08em; color: var(--muted) }
+
+/* a small timeline: drag a bar to change it by hand */
+.tl { display: grid; gap: 4px; user-select: none; -webkit-user-select: none }
+.tl .scale { display: grid; grid-template-columns: 130px 1fr; font-size: 11px; color: var(--muted) }
+.tl .days { position: relative; height: 16px }
+.tl .days span { position: absolute; transform: translateX(-50%) }
+.tl .r { display: grid; grid-template-columns: 130px 1fr; align-items: center; min-height: 30px }
+.tl .nm { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 8px }
+.tl .lane { position: relative; height: 24px; background: repeating-linear-gradient(90deg, transparent 0 calc(var(--dw) - 1px), var(--line) calc(var(--dw) - 1px) var(--dw)) }
+.tl .b { position: absolute; top: 3px; height: 18px; border-radius: 5px; background: var(--sage); color: #fff; font-size: 11px; line-height: 18px; padding: 0 6px; white-space: nowrap; overflow: hidden }
+.tl .b.done { background: var(--ok) } .tl .b.insp { background: var(--soft) } .tl .b.moved { box-shadow: 0 0 0 2px var(--warn) }
+.tl .b.drag { cursor: grab; touch-action: none; background: var(--sage-ink); outline: 2px dashed color-mix(in srgb, var(--sage) 60%, transparent); outline-offset: 2px }
+.tl .b.drag.active { cursor: grabbing; opacity: .85 }
+.hint { font-size: 13px; color: var(--muted); background: var(--sunk); border-radius: 10px; padding: 8px 10px }
+
+/* computer: conversation left, software right */
+@media (min-width: 900px) {
+  body:not(.phone) .app { grid-template-columns: minmax(380px, 460px) minmax(0, 1fr) }
+  body:not(.phone) .side { display: block }
+  body:not(.phone) .nav { display: flex }
+  body:not(.phone) .feed { padding: 18px 18px 10px }
+}
+/* the "Phone" view on a computer: a phone-sized frame */
+body.phone .app { width: 400px; max-width: 100%; margin: 14px auto; border: 1px solid var(--line); border-radius: 26px; overflow: hidden; box-shadow: 0 10px 40px rgba(0,0,0,.15); max-height: 860px }
+body.phone .top .who { display: none }
+body.phone .sheet, body.phone .sheet-back { position: absolute }
+body.phone .app { position: relative }
+</style>
+</head>
+<body>
+<div class="demo" role="region" aria-label="Mockup controls">
+  <b>Mockup</b><span class="txt">Practice data. Nothing here is saved or sent.</span>
+  <span class="sp"></span>
+  <span>Jump to:</span>
+  <button type="button" data-scene="1">Morning</button>
+  <button type="button" data-scene="2">Photo update</button>
+  <button type="button" data-scene="4">Change by hand</button>
+  <button type="button" data-scene="5">Sub answers</button>
+  <span>View:</span>
+  <button type="button" id="v-auto" aria-pressed="true">This screen</button>
+  <button type="button" id="v-phone" aria-pressed="false">Phone</button>
+</div>
+
+<div class="app">
+  <header class="top">
+    <div class="brand">Six Arrows<small>Coordinator</small></div>
+    <nav class="nav" id="nav" aria-label="Software"></nav>
+    <button type="button" class="screens" id="screens">Screens</button>
+    <div class="who">Cole</div>
+  </header>
+  <section class="chat" aria-label="Conversation with the coordinator">
+    <div class="feed" id="feed" aria-live="polite"></div>
+    <form class="compose" id="compose">
+      <div class="chips" id="chips"></div>
+      <div class="attach" id="attach" hidden></div>
+      <div class="bar">
+        <button type="button" class="ib" id="cam" aria-label="Add a site photo">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+        </button>
+        <textarea id="say" rows="1" placeholder="Tell the coordinator what's happening" aria-label="Message the coordinator"></textarea>
+        <button type="button" class="ib" id="mic" aria-label="Talk">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"/></svg>
+        </button>
+        <button type="submit" class="ib send" aria-label="Send">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+        </button>
+      </div>
+    </form>
+  </section>
+  <aside class="side" id="side" aria-label="The software"></aside>
+</div>
+
+<script>
+(() => {
+  const $ = (s, r = document) => r.querySelector(s);
+  const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const feed = $("#feed"), side = $("#side");
+  const wide = () => !document.body.classList.contains("phone") && matchMedia("(min-width: 900px)").matches;
+
+  // ------------------------------------------------------------- practice data
+  // A small slice of the practice house, enough to tell the story.
+  const DAY0 = new Date("2027-03-08T12:00:00Z");   // Mon Mar 8, the "today" of the mockup
+  const d = (n) => { const x = new Date(DAY0); x.setUTCDate(x.getUTCDate() + n); return x; };
+  const fmt = (n) => d(n).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+  const dow = (n) => d(n).getUTCDay();
+  const toWork = (n) => { while (dow(n) === 0 || dow(n) === 6) n++; return n; };          // next work day on or after
+  const addWork = (n, k) => { n = toWork(n); while (k > 1) { n++; if (dow(n) !== 0 && dow(n) !== 6) k--; } return n; }; // k-th work day
+  const short = (n) => d(n).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  // start/len in calendar days from Mon Mar 8 (weekends shown, work skips them in the real engine)
+  let T = [
+    { id: "frame", name: "Frame walls & roof", s: -14, len: 14, kind: "done", sub: "Holt Framing" },
+    { id: "finsp", name: "Framing inspection", s: 3, len: 1, kind: "insp", sub: "City of Bowling Green" },
+    { id: "plumb", name: "Rough plumbing", s: 4, len: 5, sub: "Demo Plumbing" },
+    { id: "elec", name: "Rough electrical", s: 4, len: 6, sub: "Demo Electric" },
+    { id: "hvac", name: "HVAC rough", s: 4, len: 7, sub: "Demo HVAC" },
+    { id: "rinsp", name: "Rough-in inspections", s: 11, len: 1, kind: "insp", sub: "City of Bowling Green" },
+    { id: "insul", name: "Insulation", s: 14, len: 2, sub: "Demo Insulation" },
+    { id: "dry", name: "Hang & finish drywall", s: 16, len: 7, sub: "Fields Drywall", drag: true },
+    { id: "paint", name: "Interior paint", s: 23, len: 7, sub: "Demo Painting" },
+    { id: "trim", name: "Interior trim", s: 30, len: 7, sub: "Demo Trim" },
+  ];
+  const task = (id) => T.find((t) => t.id === id);
+  const HIST = {
+    frame: [["Feb 22", "Started", "board"], ["Mar 8", "Marked done from your photo", "conversation"]],
+    dry: [["Mar 1", "Work order sent to Fields Drywall", "board"], ["Mar 2", "Fields Drywall accepted Mar 24 to 30", "sub, by link"]],
+  };
+
+  // the photo: a drawn stand-in for a real site photo
+  const PHOTO = `<svg viewBox="0 0 220 150" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Site photo: framed house, trusses and sheathing up">
+    <defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9cc3dd"/><stop offset="1" stop-color="#d9e6ea"/></linearGradient></defs>
+    <rect width="220" height="150" fill="url(#sky)"/><rect y="118" width="220" height="32" fill="#8a7a5c"/><rect y="114" width="220" height="6" fill="#b9b2a2"/>
+    <polygon points="38,66 110,26 182,66" fill="#d9b98a" stroke="#8c6a3c" stroke-width="1.5"/>
+    ${[50,62,74,86,98,110,122,134,146,158,170].map((x) => `<line x1="${x}" y1="${66 - (x <= 110 ? (x - 38) * 40 / 72 : (182 - x) * 40 / 72)}" x2="${x}" y2="66" stroke="#8c6a3c" stroke-width="1"/>`).join("")}
+    <rect x="44" y="66" width="132" height="50" fill="#e4cfa6" stroke="#8c6a3c" stroke-width="1.5"/>
+    ${[56,68,80,92,128,140,152,164].map((x) => `<line x1="${x}" y1="66" x2="${x}" y2="116" stroke="#b08c58" stroke-width="1"/>`).join("")}
+    <rect x="100" y="84" width="20" height="32" fill="#6b5a44"/><rect x="60" y="80" width="22" height="18" fill="#5b6b78"/><rect x="138" y="80" width="22" height="18" fill="#5b6b78"/>
+    <text x="8" y="144" font-family="Inter, sans-serif" font-size="9" fill="#fff">Demo House · Mar 8, 8:14 AM</text></svg>`;
+  const photo = (cls) => `<span class="ph ${cls || ""}">${PHOTO}</span>`;
+
+  // ------------------------------------------------------------ the software
+  // The same screens as today's coordinator, reduced to what the story needs.
+  const NAV = [["today", "Today", 3], ["job", "Demo House"], ["timeline", "Timeline"], ["subs", "Subs"], ["messages", "Messages", 1]];
+  let screen = "today", sheetOpen = false;
+  function renderNav() {
+    const n = $("#nav"); n.replaceChildren();
+    NAV.forEach(([k, label, c]) => {
+      const b = el("button", null, label + (c ? `<span class="n">${c}</span>` : "")); b.type = "button";
+      if (screen === k || (k === "job" && screen.startsWith("task:"))) b.setAttribute("aria-current", "true");
+      b.addEventListener("click", () => open(k)); n.append(b);
+    });
+  }
+  function open(id) {
+    screen = id; renderNav();
+    const body = screenBody(id);
+    if (wide()) { side.replaceChildren(body); side.scrollTop = 0; return; }
+    closeSheet();
+    const host = document.body.classList.contains("phone") ? $(".app") : document.body;
+    const back = el("div", "sheet-back"); back.addEventListener("click", closeSheet);
+    const sh = el("div", "sheet"); sh.setAttribute("role", "dialog"); sh.setAttribute("aria-label", "Screen");
+    sh.append(el("div", "grab"), body); host.append(back, sh); sheetOpen = true;
+  }
+  function closeSheet() { document.querySelectorAll(".sheet, .sheet-back").forEach((x) => x.remove()); sheetOpen = false; }
+  function head(title, sub) {
+    const h = el("div", "hd"); const t = el("div"); t.append(el("h2", null, title)); if (sub) t.append(el("div", "sub", sub)); h.append(t);
+    if (!wide()) { const x = el("button", "x", "Close"); x.type = "button"; x.addEventListener("click", closeSheet); h.append(x); }
+    return h;
+  }
+  function screenBody(id) {
+    const s = el("div", "scr");
+    if (id === "today") {
+      s.append(head("Today", "Mon Mar 8 · the same list the morning message came from"));
+      const l = el("div", "list");
+      [["Call Demo Plumbing", "Rough plumbing work order, no answer in 3 work days", "task:plumb"],
+       ["Book drywall at Johnson", "Ready: Fields Drywall, Mar 15 to 19", "task:dry"],
+       ["Permit at Johnson still out", "Holding site prep", "job"]].forEach(([t, m, go]) => {
+        const b = el("button", null, `<span>${t}</span><span class="m">${m}</span>`); b.type = "button"; b.addEventListener("click", () => open(go)); l.append(b); });
+      s.append(l, el("p", "hint", "Everything here can also be done by tapping, exactly like the coordinator today. The conversation is a second way in, not a replacement."));
+    } else if (id === "job") {
+      s.append(head("Demo House", "Practice job · finish " + (state.finishPulled ? "Tue Dec 14" : "Fri Dec 17") + ", 2027"));
+      const l = el("div", "list");
+      T.forEach((t) => { const b = el("button", null, `<span>${t.name}</span><span class="m">${t.kind === "done" ? "Done" : fmt(t.s) + (t.len > 1 ? " to " + fmt(t.s + t.len - 1) : "")} · ${t.sub}</span>`);
+        b.type = "button"; b.addEventListener("click", () => open("task:" + t.id)); l.append(b); });
+      s.append(l);
+    } else if (id === "timeline") {
+      s.append(head("Timeline", "Demo House · drag the drywall bar to change it by hand"), timeline());
+      if (!state.dragged) s.append(el("p", "hint", "Try it: drag <b>Hang &amp; finish drywall</b> a few days later. The coordinator notices the change and offers to handle what it affects."));
+    } else if (id.startsWith("task:")) {
+      const t = task(id.slice(5)) || task("frame");
+      const done = t.kind === "done";
+      s.append(head(t.name, "Demo House"));
+      const kv = el("dl", "kv");
+      kv.innerHTML = `<dt>Status</dt><dd>${done ? "Done Mar 8" : "Scheduled"}</dd><dt>Dates</dt><dd>${done ? "Feb 22 to Mar 8" : fmt(t.s) + " to " + fmt(t.s + t.len - 1)}</dd><dt>Sub</dt><dd><button class="ref" type="button" data-go="subs">${t.sub}</button></dd>`;
+      s.append(kv);
+      const g = el("div", "gates");
+      [["Sequence", true], ["Scope", true], ["Booking", t.id !== "plumb"], ["Paperwork", true]].forEach(([n, ok]) => g.append(el("span", "gate" + (ok ? "" : " no"), n)));
+      s.append(el("div", "sec-h", "Ready to start?"), g);
+      if (t.id === "frame") {
+        s.append(el("div", "sec-h", "Photos"));
+        const p = el("div", "photos"); const f = el("figure", null, photo() + "Mar 8 · from the conversation");
+        p.append(f); s.append(p);
+        s.append(el("p", "hint", "Definition of done: house wrap on <b>(open: not on in the photo)</b> · sheathing nailed · trusses braced"));
+      }
+      s.append(el("div", "sec-h", "History"));
+      const h = el("div", "hist");
+      (HIST[t.id] || [["Mar 1", "Scheduled", "board"]]).forEach(([w, what, via]) => h.append(el("div", null, `<small>${w}</small><span>${what}<span class="via">${via}</span></span>`)));
+      s.append(h, el("p", "hint", "History shows where each change came from: the board, the conversation, or the sub. One record, whichever way you came in."));
+    } else if (id === "subs") {
+      s.append(head("Subs"));
+      const l = el("div", "list");
+      [["Fields Drywall", "Drywall · answers within a day, usually by text"], ["Demo Plumbing", "Plumbing · slow to answer: 3 work days now"], ["Demo Electric", "Electrical · accepted Mar 12"]].forEach(([t, m]) => {
+        const b = el("button", null, `<span>${t}</span><span class="m">${m}</span>`); b.type = "button"; l.append(b); });
+      s.append(l);
+    } else if (id === "menu") {
+      s.append(head("Screens", "Everything the coordinator does today is still here"));
+      const l = el("div", "list");
+      NAV.forEach(([k, label, c]) => { const b = el("button", null, `<span>${label}${c ? " (" + c + ")" : ""}</span>`); b.type = "button"; b.addEventListener("click", () => open(k)); l.append(b); });
+      s.append(l);
+    } else if (id === "messages") {
+      s.append(head("Messages", "Drafts waiting for you, as today"), el("p", "hint", "Work orders and nudges still show here for anyone who prefers to work the screens."));
+    }
+    s.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => open(b.dataset.go)));
+    return s;
+  }
+
+  // the timeline, with one bar you can drag
+  function timeline() {
+    const span = 40, from = -2;
+    const box = el("div", "tl"); const dw = 100 / span;
+    box.style.setProperty("--dw", dw + "%");
+    const sc = el("div", "scale"); sc.append(el("span")); const days = el("div", "days");
+    for (let i = 0; i < span; i += 7) { const sp = el("span", null, short(from + i)); sp.style.left = (i * dw) + "%"; days.append(sp); }
+    sc.append(days); box.append(sc);
+    T.forEach((t) => {
+      const r = el("div", "r"); r.append(el("div", "nm", t.name));
+      const lane = el("div", "lane"); const b = el("div", "b" + (t.kind ? " " + t.kind : "") + (t.moved ? " moved" : "") + (t.drag && !state.dragged ? " drag" : ""), t.kind === "done" ? "Done" : t.sub);
+      const left = Math.max(0, t.s - from), w = Math.min(span - left, t.len - Math.max(0, from - t.s));
+      b.style.left = (left * dw) + "%"; b.style.width = Math.max(w * dw, 2) + "%";
+      if (t.drag && !state.dragged) dragBar(b, lane, t, dw);
+      lane.append(b); r.append(lane); box.append(r);
+    });
+    return box;
+  }
+  function dragBar(b, lane, t, dw) {
+    let x0 = null, start = t.s;
+    b.addEventListener("pointerdown", (e) => { x0 = e.clientX; start = t.s; b.setPointerCapture(e.pointerId); b.classList.add("active"); });
+    b.addEventListener("pointermove", (e) => {
+      if (x0 == null) return;
+      const px = lane.getBoundingClientRect().width * dw / 100;
+      const shift = Math.max(0, Math.round((e.clientX - x0) / px));
+      b.style.left = ((start + shift + 2) * dw) + "%"; b.dataset.shift = shift;
+    });
+    b.addEventListener("pointerup", () => {
+      b.classList.remove("active"); x0 = null;
+      const shift = +(b.dataset.shift || 0);
+      if (shift >= 1) handMoved(shift);
+    });
+  }
+
+  // ------------------------------------------------------------- conversation
+  const state = { scene: 0, finishPulled: false, dragged: false, busy: false, photo: false };
+  const add = (node) => { feed.append(node); feed.scrollTop = feed.scrollHeight; return node; };
+  const stamp = (t) => add(el("div", "stamp", t));
+  const me = (text, withPhoto) => add(el("div", "me", (withPhoto ? photo() : "") + esc(text)));
+  function esc(s) { return String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]); }
+  function co() { const c = el("div", "co"); c.append(el("div", "who", '<span class="dot">C</span>Coordinator')); add(c); return c; }
+  function wire(root) { root.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => open(b.dataset.go))); }
+  const R = (go, label) => `<button class="ref" type="button" data-go="${go}">${label}</button>`;
+
+  // work steps play out live, then fold into one line you can open
+  async function work(c, steps, summary) {
+    const live = el("div", "working", '<span class="spin"></span><span></span>'); c.append(live); feed.scrollTop = feed.scrollHeight;
+    for (const st of steps) { live.lastChild.innerHTML = st.replace(/<[^>]+>/g, "") + "…"; await wait(650); }
+    live.remove();
+    const det = el("details", "work");
+    det.append(el("summary", null, summary));
+    const ol = el("ol"); steps.forEach((st) => ol.append(el("li", null, `<span class="ck">✓</span><span>${st}</span>`))); det.append(ol);
+    c.append(det); wire(det); feed.scrollTop = feed.scrollHeight;
+  }
+  function say(c, html) { const p = el("p", null, html); c.append(p); wire(p); feed.scrollTop = feed.scrollHeight; return p; }
+
+  // a decision: what it wants to do, ticked, with Approve / Change / Skip
+  function decide(c, title, items, issue, onApprove, changeHint) {
+    const card = el("div", "decide");
+    card.append(el("div", "hd", "Needs your OK · " + title));
+    const bd = el("div", "bd"); const boxes = [];
+    items.forEach((it) => {
+      const l = el("label"); const cb = el("input"); cb.type = "checkbox"; cb.checked = it.on !== false; boxes.push(cb);
+      const t = el("div", null, `<div class="t">${it.t}</div>${it.m ? `<div class="m">${it.m}</div>` : ""}`);
+      l.append(cb, t); bd.append(l);
+    });
+    if (issue) bd.append(el("div", "issue", `<b>${issue.h}</b>${issue.b}`));
+    card.append(bd); wire(bd);
+    const ft = el("div", "ft");
+    const ok = el("button", "btn primary", "Approve"); ok.type = "button";
+    const ch = el("button", "btn", "Change"); ch.type = "button";
+    const sk = el("button", "btn quiet", "Skip"); sk.type = "button";
+    const count = () => { const n = boxes.filter((b) => b.checked).length; ok.textContent = n === boxes.length ? "Approve" : n ? `Approve ${n} of ${boxes.length}` : "Approve"; ok.disabled = !n; };
+    boxes.forEach((b) => b.addEventListener("change", count)); count();
+    const finish = (label) => { card.classList.add("done"); card.querySelector(".hd").textContent = label; ft.remove(); boxes.forEach((b) => b.disabled = true); };
+    ok.addEventListener("click", () => { finish("Approved"); onApprove(boxes.map((b) => b.checked)); });
+    ch.addEventListener("click", () => { const t = $("#say"); t.value = changeHint || ""; t.focus(); t.setSelectionRange(t.value.length, t.value.length); });
+    sk.addEventListener("click", () => { finish("Skipped · nothing was done"); const c2 = co(); say(c2, "Okay, left as is. It's still on Today if you want it later."); });
+    ft.append(ok, ch, sk); card.append(ft); c.append(card); feed.scrollTop = feed.scrollHeight;
+    return card;
+  }
+  function result(c, lines) {
+    const r = el("div", "result"); lines.forEach((l) => r.append(el("div", "l", `<span class="ck">✓</span><span>${l}</span>`))); c.append(r); wire(r); feed.scrollTop = feed.scrollHeight;
+  }
+  function chips(list) {
+    const ch = $("#chips"); ch.replaceChildren();
+    list.forEach(([label, fn]) => { const b = el("button", "chip", label); b.type = "button"; b.addEventListener("click", fn); ch.append(b); });
+  }
+
+  // ---------------------------------------------------------------- scenes
+  // 1. The coordinator starts the day.
+  async function morning() {
+    state.scene = 1; feed.replaceChildren(); state.finishPulled = false;
+    stamp("Mon Mar 8 · 7:02 AM");
+    const c = co();
+    await work(c, ["Read 3 jobs and 41 open tasks", "Checked replies overnight: 2 emails, 1 text", "Sent 2 nudges (Demo Plumbing, Demo HVAC)", "Recalculated: no finish dates changed"], "Overnight · 4 things done, nothing changed your finish dates");
+    say(c, "Morning, Cole. Three things need you today. Everything else is on track.");
+    const b = el("div", "brief");
+    const n1 = el("div", "need", `<div class="h"><span class="tag call">Call</span><b>Demo Plumbing hasn't answered</b></div>
+      <div class="m">${R("task:plumb", "Rough plumbing")} at Demo House, asked for ${fmt(4)} to ${fmt(8)}. Three nudges, never opened the link. Rough plumbing holds everything after framing.</div>
+      <div class="row"><a class="btn" href="tel:+12705550142">Call 270-555-0142</a><button class="btn quiet" type="button" data-later>Remind me at noon</button></div>`);
+    const n2 = el("div", "need", `<div class="h"><span class="tag ok">Ready</span><b>Drywall at Johnson can be booked</b></div>
+      <div class="m">Insulation passes Friday. ${R("subs", "Fields Drywall")} is free Mar 15 to 19 at the $8,400 on the budget line.</div>`);
+    const n3 = el("div", "need", `<div class="h"><span class="tag wait">Waiting</span><b>Johnson permit is still out</b></div>
+      <div class="m">Site prep can't start without it. I'll check the county site again at noon and tell you if it's in.</div>`);
+    b.append(n1, n2, n3); c.append(b); wire(b);
+    n1.querySelector("[data-later]").addEventListener("click", (e) => { e.target.textContent = "Okay, at noon"; e.target.disabled = true; });
+    decide(c, "Johnson drywall", [
+      { t: "Send the work order to Fields Drywall, Mar 15 to 19", m: "$8,400 budgeted · email now, text at 8am" }],
+      null, async () => { const c2 = co(); await work(c2, ["Sent the work order by email", "Text queued for 8:00 AM", "Started chasing: first nudge tomorrow if no answer"], "Sent · 3 steps"); say(c2, `Sent. I'll tell you when Fields answers, and nudge them each work day until they do.`); },
+      "Johnson drywall: ask Fields for ");
+    chips([["📷 Send a site photo", startPhoto], ["Open Today", () => open("today")], ["What's at risk this week?", () => free("What's at risk this week?")]]);
+    if (wide()) open("today");
+  }
+
+  // 2. A photo and one sentence.
+  function startPhoto() {
+    state.photo = true;
+    const a = $("#attach"); a.hidden = false; a.innerHTML = `<span class="thumb">${PHOTO}</span><span>Site photo, Demo House, 8:14 AM</span>`;
+    const t = $("#say"); t.value = "framing's up on demo house, inspector can come thursday"; t.focus();
+    chips([["Send it", () => $("#compose").requestSubmit()]]);
+  }
+  async function photoUpdate(text) {
+    state.scene = 2;
+    me(text, true);
+    if (wide()) open("task:frame");
+    const c = co();
+    await work(c, ["Looked at the photo: walls, roof trusses and sheathing up; no house wrap yet",
+                   `Matched it to ${R("task:frame", "Frame walls &amp; roof")}, Demo House`,
+                   "Checked its definition of done: house wrap is on the list",
+                   `Tried the change on the schedule: framing done today, inspection ${fmt(3)}`,
+                   "Checked who's free for rough-ins on Fri Mar 12: plumber, electrician, HVAC",
+                   "Filed the photo to the task and saved it for Friday's client update"],
+               "Read the photo and the schedule · 6 steps");
+    say(c, `Framing looks finished in the photo, except the house wrap. If I mark it done today and call the framing inspection for <b>Thursday</b>, rough-ins can start <b>Friday</b> instead of next Wednesday, and the ${R("job", "finish date")} comes in 3 work days, to Tue Dec 14.`);
+    decide(c, "Demo House framing", [
+      { t: `Mark ${R("task:frame", "Frame walls &amp; roof")} done today`, m: "From your photo" },
+      { t: `Request the ${R("task:finsp", "framing inspection")} for Thu Mar 11`, m: "Inspections are called the day the work before them is done" },
+      { t: `Send work orders for ${R("task:plumb", "rough plumbing")}, ${R("task:elec", "electrical")} and ${R("task:hvac", "HVAC")} from Fri Mar 12`, m: "3 work orders · prices on file · email now, texts at 8am" }],
+      { h: "Something doesn't add up", b: "House wrap isn't on in the photo, and it's part of done for framing. <b>Proposed fix:</b> mark framing done, and send Holt Framing a punch item to wrap it before Thursday's inspection." },
+      approvePhoto, "Hold the work orders until the inspection passes");
+    chips([["Approve all", () => feed.querySelector(".decide:last-of-type .btn.primary")?.click()], ["Hold work orders until it passes", () => free("Hold the work orders until the inspection passes")]]);
+  }
+  // 3. Approve, and the work happens in the background.
+  async function approvePhoto(picks) {
+    const c = co();
+    const steps = ["Marked framing done (Mar 8)", "Added punch item for Holt Framing: house wrap before Thu", "Requested framing inspection, Thu Mar 11"];
+    if (picks[2] !== false) steps.push("Sent 3 work orders: Demo Plumbing, Demo Electric, Demo HVAC");
+    steps.push("Recalculated all jobs: Demo House finish Tue Dec 14 (3 work days earlier)");
+    await work(c, steps, `Done · ${steps.length} steps`);
+    state.finishPulled = true; T = T.map((t) => t.id === "frame" ? t : { ...t, s: t.s });
+    result(c, [`Framing done, photo filed on the ${R("task:frame", "task")}`, `Inspection requested for Thursday`, picks[2] !== false ? "Rough-in work orders out, chasing on" : "Rough-in work orders held, as you asked", `Finish now Tue Dec 14 (${R("timeline", "timeline")})`]);
+    say(c, "I'll tell you when the inspector confirms and when each sub answers.");
+    chips([["Open the timeline", () => open("timeline")], ["Try changing it by hand", () => { open("timeline"); }]]);
+    if (wide()) open("task:frame");
+  }
+
+  // 4. A change made by hand on the timeline: the conversation notices.
+  async function handMoved(shift) {
+    state.dragged = true; state.scene = 4;
+    const dry = task("dry"); const was = dry.s; dry.s = toWork(dry.s + shift); shift = dry.s - was; dry.moved = true;
+    const paint = task("paint"), trim = task("trim");
+    paint.s = toWork(addWork(dry.s, 5) + 1); paint.moved = true; trim.s = toWork(addWork(paint.s, 5) + 1); trim.moved = true;
+    if (wide()) open("timeline"); else closeSheet();
+    stamp("You changed the timeline");
+    const c = co();
+    await work(c, [`Saw you move ${R("task:dry", "Hang &amp; finish drywall")} ${shift} day${shift > 1 ? "s" : ""} later`, "Recalculated: paint and trim move with it", "Checked Fields Drywall's booking: they agreed to Mar 24 to 30"], "Noticed your change · 3 steps");
+    say(c, `You moved drywall to <b>${fmt(dry.s)}</b>. That pushes ${R("task:paint", "paint")} and ${R("task:trim", "trim")} ${shift} day${shift > 1 ? "s" : ""}, and Fields Drywall already agreed to Mar 24 to 30. Want me to ask them for the new dates?`);
+    decide(c, "Drywall dates", [
+      { t: `Ask Fields Drywall for ${fmt(dry.s)} to ${fmt(addWork(dry.s, 5))}`, m: "Replaces the dates they agreed to · they confirm on the link" },
+      { t: `Tell Demo Painting their start moves to ${fmt(task("paint").s)}`, m: "They haven't been sent a work order yet, so this is just a heads-up" }],
+      null, async () => { const c2 = co(); await work(c2, ["Sent Fields Drywall the new dates", "Sent Demo Painting a heads-up"], "Sent · 2 steps"); say(c2, "Sent. I'll tell you when Fields answers."); setTimeout(subAnswers, 4500); },
+      "Keep Fields on the old dates and ");
+    chips([["See what Fields says", subAnswers]]);
+  }
+
+  // 5. While you're away: the sub answers, the coordinator brings a proposal.
+  let answered = false;
+  async function subAnswers() {
+    if (answered) return; answered = true; state.scene = 5;
+    stamp("10:41 AM");
+    const c = co();
+    const dry = task("dry"), asked = dry.s, can = toWork(asked + 1), end = addWork(can, 5);
+    const nth = (n) => { const x = d(n).getUTCDate(); return x + (x % 10 === 1 && x !== 11 ? "st" : x % 10 === 2 && x !== 12 ? "nd" : x % 10 === 3 && x !== 13 ? "rd" : "th"); };
+    const said = `can do the ${nth(can)} not the ${nth(asked)}`;
+    await work(c, [`Text from Fields Drywall: “${said}”`, "Matched it to the drywall work order", `Tried ${short(can)} on the schedule: paint and trim one more work day`], "Fields Drywall answered · 3 steps");
+    say(c, `Fields Drywall answered by text: <i>“${said}”</i>. Booking them for <b>${fmt(can)} to ${fmt(end)}</b> moves paint and trim one more work day. The finish stays Tue Dec 14, because there's slack before cabinets.`);
+    decide(c, "Book Fields Drywall", [
+      { t: `Book Fields Drywall, ${fmt(can)} to ${fmt(end)}`, m: "Replies “You're booked” by text, the way they answered" },
+      { t: "Move paint and trim one more work day", m: "From the schedule calculation, not a guess" }],
+      null, async () => { dry.s = can; const pt = task("paint"), tr = task("trim"); pt.s = toWork(addWork(can, 5) + 1); tr.s = toWork(addWork(pt.s, 5) + 1); const c2 = co(); await work(c2, ["Booked Fields Drywall", "Texted Fields: you're booked Mar 26 to Apr 1", "Recalculated: finish stays Tue Dec 14"], "Done · 3 steps");
+        result(c2, [`Drywall booked ${short(can)} to ${short(end)} (${R("task:dry", "task")})`, "Fields told by text", "Finish stays Tue Dec 14"]); if (wide()) open("timeline"); chips([["Start over", morning]]); },
+      "Ask Fields if the 25th is possible with ");
+  }
+
+  // anything typed that the mockup has no script for
+  async function free(text) {
+    me(text);
+    const c = co();
+    await work(c, ["Read the schedule", "Thought about it"], "2 steps");
+    say(c, "In this mockup I only know a few scripts. In the real coordinator I'd read the live schedule, answer this, and propose the work. Try a photo, or drag drywall on the timeline.");
+  }
+
+  // ---------------------------------------------------------------- wiring
+  $("#compose").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const t = $("#say"), text = t.value.trim(); if (!text && !state.photo) return;
+    const withPhoto = state.photo; state.photo = false; $("#attach").hidden = true; t.value = ""; $("#chips").replaceChildren();
+    if (withPhoto) photoUpdate(text || "Demo House");
+    else free(text);
+  });
+  $("#say").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && wide()) { e.preventDefault(); $("#compose").requestSubmit(); } });
+  $("#say").addEventListener("input", (e) => { e.target.style.height = "auto"; e.target.style.height = Math.min(140, e.target.scrollHeight) + "px"; });
+  $("#cam").addEventListener("click", startPhoto);
+  $("#screens").addEventListener("click", () => open("menu"));
+  $("#mic").addEventListener("click", async (e) => {
+    const b = e.currentTarget; if (b.classList.contains("rec")) return;
+    b.classList.add("rec"); const t = $("#say"); t.value = ""; const words = "Johnson drywall's done Friday get the painter in after".split(" ");
+    for (const w of words) { await wait(160); t.value += (t.value ? " " : "") + w; }
+    b.classList.remove("rec");
+  });
+  document.querySelectorAll("[data-scene]").forEach((b) => b.addEventListener("click", async () => {
+    const s = +b.dataset.scene; closeSheet(); answered = false; state.dragged = false;
+    T.forEach((t) => { delete t.moved; }); task("dry").s = 16; task("paint").s = 23; task("trim").s = 30;
+    if (s === 1) return morning();
+    feed.replaceChildren(); stamp("Mon Mar 8");
+    if (s === 2) { startPhoto(); return; }
+    if (s === 4) { const c = co(); say(c, `Open the ${R("timeline", "timeline")} and drag <b>Hang &amp; finish drywall</b> a few days later. I'll notice.`); open("timeline"); chips([["Open the timeline", () => open("timeline")]]); return; }
+    if (s === 5) { subAnswers(); }
+  }));
+  const setView = (phone) => { document.body.classList.toggle("phone", phone); $("#v-phone").setAttribute("aria-pressed", phone); $("#v-auto").setAttribute("aria-pressed", !phone); closeSheet(); if (wide()) open(screen); };
+  $("#v-phone").addEventListener("click", () => setView(true));
+  $("#v-auto").addEventListener("click", () => setView(false));
+  addEventListener("resize", () => { if (wide()) { closeSheet(); if (!side.childNodes.length) open(screen); } });
+
+  renderNav();
+  morning();
+})();
+</script>
+</body>
+</html>
